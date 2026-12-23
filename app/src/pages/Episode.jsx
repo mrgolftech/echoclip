@@ -108,6 +108,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [showVocabMeanings, setShowVocabMeanings] = useState(true)
   const [abPoints, setAbPoints] = useState([])
   const abRangeRef = useRef(null)
+  const lastSubtitleModeRef = useRef(MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? studyMode : 'dual')
   const [selectedVocabIndex, setSelectedVocabIndex] = useState(null)
   const [vocabDetail, setVocabDetail] = useState(null)
   const [dictModal, setDictModal] = useState({ open: false, term: '', data: null, loading: false, error: '' })
@@ -288,7 +289,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [cancelPendingRestore, resolvedEpisode])
 
   useEffect(() => () => { if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current) }, [])
-  useEffect(() => { localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode) }, [studyMode])
+  useEffect(() => {
+    localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode)
+    if (MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode)) lastSubtitleModeRef.current = studyMode
+  }, [studyMode])
 
   useEffect(() => {
     if (!video?.id) return
@@ -399,11 +403,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const showActionMessage = useCallback((msg) => { setActionMessage(msg); window.setTimeout(() => setActionMessage(''), 1800) }, [])
 
-  const clearAbLoop = useCallback((notify = false) => {
+  const clearAbLoop = useCallback(() => {
     abRangeRef.current = null
     setAbPoints([])
-    if (notify) showActionMessage('已退出 A-B 复读')
-  }, [showActionMessage])
+  }, [])
 
   const seekToCue = useCallback((index, autoplay = false) => {
     const nextIdx = Math.min(Math.max(index, 0), Math.max(transcript.length - 1, 0))
@@ -413,13 +416,12 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     if (curAb && (cue.start < curAb[0] - 0.1 || cue.start >= curAb[1] - 0.05)) {
       abRangeRef.current = null
       setAbPoints([])
-      showActionMessage('已退出 A-B 复读')
     }
     cancelPendingRestore()
     mediaRef.current.currentTime = cue.start; previousTimeRef.current = cue.start
     setCurrentTime(cue.start); setCurrentCueIndex(nextIdx)
     if (autoplay) mediaRef.current.play().catch(() => {})
-  }, [cancelPendingRestore, showActionMessage, transcript])
+  }, [cancelPendingRestore, transcript])
 
   const playMedia = useCallback((media) => {
     if (!media) return
@@ -673,19 +675,16 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     const now = Number.isFinite(m?.currentTime) ? m.currentTime : currentTime
     if (!Number.isFinite(now)) return
     if (abPoints.length >= 2) {
-      clearAbLoop(true)
+      clearAbLoop()
       return
     }
     if (abPoints.length === 0) {
       setAbPoints([now])
-      showActionMessage(`已设 A 点 (${formatPlaybackTime(now)})，再点设为 B 点`)
       return
     }
     const a = abPoints[0]
     if (Math.abs(now - a) < 0.25) {
-      abRangeRef.current = null
-      setAbPoints([])
-      showActionMessage('已取消 A 点')
+      clearAbLoop()
       return
     }
     const range = a < now ? [a, now] : [now, a]
@@ -699,8 +698,15 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       setCurrentCueIndex(findActiveCueIndex(transcript, range[0]))
       if (m.paused) m.play().catch(() => {})
     }
-    showActionMessage(`A-B 复读：${formatPlaybackTime(range[0])} - ${formatPlaybackTime(range[1])}`)
-  }, [abPoints, clearAbLoop, currentTime, showActionMessage, transcript])
+  }, [abPoints, clearAbLoop, currentTime, transcript])
+
+  const toggleIntensiveMode = useCallback(() => {
+    setShadowingMode(false)
+    setShowTranscript(true)
+    setSelectedVocabIndex(null)
+    setVocabDetail(null)
+    setStudyMode((cur) => (cur === 'intensive' ? (lastSubtitleModeRef.current || 'dual') : 'intensive'))
+  }, [])
 
   const moveCue = useCallback((dir) => {
     const next = adjacentCueIndex(currentCueIndex, dir, transcript.length)
@@ -1015,7 +1021,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                         if (mediaRef.current && duration) {
                           const target = pct * duration
                           const curAb = abRangeRef.current
-                          if (curAb && (target < curAb[0] - 0.1 || target >= curAb[1] - 0.05)) clearAbLoop(true)
+                          if (curAb && (target < curAb[0] - 0.1 || target >= curAb[1] - 0.05)) clearAbLoop()
                           mediaRef.current.currentTime = target
                           previousTimeRef.current = target
                           setCurrentTime(target)
@@ -1040,9 +1046,9 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                 <span className="toolbar-divider" />
                 <div className="toolbar-group toolbar-loop-group">
                   <button type="button" className={`toolbar-button ${abPoints.length > 0 ? 'selected' : ''}`} onClick={markAbPoint} title={abPoints.length === 0 ? '设置 A 点开始 A/B 复读' : abPoints.length === 1 ? '设置 B 点开启复读' : '点击退出 A/B 复读'}><SvgIcon path={SVG_PATHS.ab} size={17} /><span>{abPoints.length === 0 ? 'A/B复读' : abPoints.length === 1 ? '设B点' : '退出A-B'}</span></button>
-                  <button type="button" className={`toolbar-button ${singleLoop ? 'selected' : ''}`} onClick={() => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop(false) }} title="单句循环"><SvgIcon path={SVG_PATHS.loop} size={17} viewBox="0 0 20 20" fill="currentColor" stroke="none" /><span>单句循环</span></button>
+                  <button type="button" className={`toolbar-button ${singleLoop ? 'selected' : ''}`} onClick={() => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop() }} title="单句循环"><SvgIcon path={SVG_PATHS.loop} size={17} viewBox="0 0 20 20" fill="currentColor" stroke="none" /><span>单句循环</span></button>
                   <button type="button" className={`toolbar-button ${pauseAtEnd ? 'selected' : ''}`} onClick={() => setPauseAtEnd(!pauseAtEnd)} title="句尾停顿"><SvgIcon path={SVG_PATHS.pauseEnd} size={17} fill="currentColor" stroke="none" /><span>句尾停顿</span></button>
-                  <button type="button" className="toolbar-button mobile-intensive-button" onClick={() => { setStudyMode('intensive'); setShowTranscript(true) }} title="精讲"><Icon name="headphones" size={17} /><span>精讲</span></button>
+                  <button type="button" className={`toolbar-button mobile-intensive-button ${studyMode === 'intensive' ? 'selected' : ''}`} onClick={toggleIntensiveMode} title={studyMode === 'intensive' ? '切回字幕' : '切换精讲'}><Icon name="headphones" size={17} /><span>{studyMode === 'intensive' ? '字幕' : '精讲'}</span></button>
                 </div>
                 <span className="toolbar-divider" />
                 <div className="toolbar-group toolbar-side-group">
@@ -1161,7 +1167,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               {[
                 ['视频循环', null, videoLoop, () => setVideoLoop(!videoLoop)],
                 ['顺序播放', '播完自动下一个', autoNext, () => setAutoNext(!autoNext)],
-                ['单句循环', null, singleLoop, () => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop(false) }],
+                ['单句循环', null, singleLoop, () => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop() }],
                 ['句末暂停', '每句结束自动暂停', pauseAtEnd, () => setPauseAtEnd(!pauseAtEnd)],
                 ['画面字幕', null, !videoHidden, () => setVideoHidden(!videoHidden)],
                 ['重点词释义', '画面上显示当前句重点词的意思', showVocabMeanings, () => setShowVocabMeanings(!showVocabMeanings)],

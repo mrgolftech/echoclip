@@ -16,7 +16,9 @@ html.dark .transcript-item { background: transparent; border-color: transparent;
 html.dark .transcript-item.active { background: var(--accent-light); border-color: var(--accent-soft); border-left-color: var(--accent); }
 html.dark .episode-header { border-color: var(--border-color); }
 html.dark .header-home-link, html.dark .header-nav-link, html.dark .header-mode-tabs button, html.dark .episode-header-actions button, html.dark .toolbar-button, html.dark .current-cue-cn, html.dark .subtitle-cn-text, html.dark .shadowing-cn, html.dark .vocab-detail-counter, html.dark .note-cue-cn { color: var(--text-secondary); }
-html.dark .header-nav-link:hover, html.dark .episode-header-actions button:hover, html.dark .toolbar-button:hover, html.dark .toolbar-button.selected, html.dark .current-cue-header button:hover, html.dark .speed-menu button:hover, html.dark .speed-menu button.active, html.dark .dictation-actions button:hover { background: var(--bg-elevated); color: var(--accent); }
+html.dark .header-nav-link:hover, html.dark .episode-header-actions button:hover, html.dark .current-cue-header button:hover, html.dark .speed-menu button:hover, html.dark .speed-menu button.active, html.dark .dictation-actions button:hover { background: var(--bg-elevated); color: var(--accent); }
+html.dark .toolbar-button.selected { background: transparent; color: var(--accent); }
+@media (hover: hover) and (pointer: fine) { html.dark .toolbar-button:hover { background: transparent; color: var(--accent); } }
 html.dark .header-mode-tabs, html.dark .player-toolbar, html.dark .mobile-mode-tabs { background: var(--bg-elevated); border-color: var(--border-color); }
 html.dark .player-toolbar, html.dark .current-cue-header, html.dark .toolbar-divider, html.dark .episode-transcript, html.dark .transcript-hidden-panel, html.dark .episode-page .intensive-header, html.dark .episode-page .vocab-header, html.dark .vocab-detail-toolbar, html.dark .vocab-detail-examples { border-color: var(--border-color); }
 html.dark .transport-icon, html.dark .play-icon { background: var(--bg-card-hover); }
