@@ -1,0 +1,24 @@
+# Copyright (c) 2026 mrgolftech / EchoClip STUDIO. All Rights Reserved. Non-Commercial Use Only.
+services:
+  echoclip:
+    image: ghcr.io/mrgolftech/echoclip:v0.5
+    container_name: echoclip
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      # 生产环境必填：JWT_SECRET 至少 32 位随机字符
+      JWT_SECRET: "change-me-to-at-least-32-chars-random-secret"
+      # 生产环境必填：站点访问地址
+      APP_BASE_URL: "http://127.0.0.1:3000"
+      # 可选：启用 /api/admin/* 管理接口时必填（至少 12 位）
+      ADMIN_PASSWORD: ""
+      # 音视频源模式：cdn | local | local-first（封面固定走本地 /app/data/content/courses）
+      MEDIA_SOURCE: "cdn"
+      TRUST_PROXY: "1"
+    volumes:
+      # 挂载本地数据库、课程媒体与词典发音缓存目录
+      - ./data:/app/data

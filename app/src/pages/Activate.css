@@ -1,0 +1,12 @@
+.activate-page { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #f3f4f6; }
+.activate-card { width: min(440px, 100%); box-sizing: border-box; padding: 32px; border-radius: 12px; background: #fff; box-shadow: 0 8px 28px rgb(0 0 0 / 12%); }
+.activate-card h1 { margin: 0 0 12px; text-align: center; }
+.activate-card label { display: block; margin: 14px 0 5px; color: #374151; font-size: 14px; font-weight: 600; }
+.activate-card input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 7px; }
+.activate-card small { display: block; margin-top: 14px; color: #92400e; }
+.activate-center { text-align: center; }
+.activate-icon { font-size: 52px; }
+.activate-primary { width: 100%; margin-top: 16px; padding: 11px 16px; border: 0; border-radius: 7px; color: #fff; background: var(--accent); cursor: pointer; }
+.activate-primary:disabled { opacity: .55; cursor: not-allowed; }
+.activate-error { padding: 10px 12px; border-radius: 7px; color: #b91c1c; background: #fee2e2; }
+.activate-account { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; padding: 12px; border-radius: 8px; background: #f9fafb; }

@@ -1,0 +1,52 @@
+.pref-page { max-width: 780px; margin: 0 auto; padding-bottom: 32px; }
+.pref-header { margin-bottom: 24px; }
+.pref-header h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; color: var(--text-primary); }
+.pref-header p { margin: 4px 0 0; font-size: 13.5px; color: var(--text-secondary); }
+.pref-section { margin-bottom: 22px; }
+.pref-section-label { display: block; margin: 0 0 8px 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.pref-group { border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); overflow: hidden; }
+.pref-account-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); text-decoration: none; color: var(--text-primary); transition: border-color 0.16s ease, box-shadow 0.16s ease; }
+.pref-account-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.pref-account-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-color); color: var(--text-secondary); flex-shrink: 0; }
+.pref-account-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pref-account-copy strong { font-size: 16px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pref-account-copy span { font-size: 13px; color: var(--text-secondary); }
+.pref-account-action { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px 6px 12px; border-radius: 999px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; flex-shrink: 0; }
+.pref-account-card:hover .pref-account-action { background: var(--accent-light); color: var(--accent); }
+.pref-row, .pref-link-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 18px; color: var(--text-primary); text-decoration: none; border-bottom: 1px solid var(--border-color); transition: background 0.15s ease; }
+.pref-group > :last-child { border-bottom: 0; }
+.pref-link-row:hover { background: var(--bg-secondary); }
+.pref-row-main { display: flex; align-items: center; gap: 13px; flex: 1; min-width: 0; }
+.pref-row-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--bg-elevated); color: var(--text-secondary); flex-shrink: 0; }
+.pref-row-icon.is-brand { background: var(--accent-light); color: var(--accent); }
+.pref-row-copy { flex: 1; min-width: 0; }
+.pref-row-copy b { display: block; font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
+.pref-row-copy span { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); }
+.pref-title-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.pref-pill { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: var(--accent-light); color: var(--accent); font-size: 11px; font-weight: 700; margin-top: 0 !important; }
+.pref-pill.is-green { background: var(--success-bg); color: var(--success-text); }
+.pref-chevron { color: var(--text-muted); flex-shrink: 0; }
+.pref-segmented { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 3px; padding: 3px; width: 268px; flex-shrink: 0; border-radius: 11px; background: var(--bg-elevated); border: 1px solid var(--border-color); }
+.pref-seg-btn { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease; }
+.pref-seg-btn svg { flex-shrink: 0; }
+.pref-seg-btn:hover:not(.active) { color: var(--text-primary); }
+.pref-seg-btn.active { background: var(--bg-card); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-sm); }
+.pref-row-pwa { background: linear-gradient(110deg, var(--accent-light) 0%, transparent 55%); }
+.pref-row-pwa.is-installed { background: transparent; }
+.pref-pwa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 15px; border: 0; border-radius: 999px; background: var(--accent); color: #ffffff; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; flex-shrink: 0; transition: background 0.15s ease; }
+.pref-pwa-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.pref-pwa-btn:disabled { opacity: 0.65; cursor: default; }
+.pref-pwa-guide { padding: 12px 18px 16px 67px; background: var(--bg-secondary); border-bottom: 1px solid var(--border-color); }
+.pref-pwa-guide ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.5; color: var(--text-primary); }
+.pref-pwa-guide p { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--border-color); font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.pref-logout-btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; border: 1px solid var(--danger-border); border-radius: 14px; background: var(--bg-card); color: var(--danger); font-size: 14.5px; font-weight: 600; cursor: pointer; transition: background 0.15s ease; }
+.pref-logout-btn:hover { background: var(--danger-bg); }
+@media (max-width: 700px) {
+  .pref-header { margin-bottom: 18px; }
+  .pref-header h1 { font-size: 22px; }
+  .pref-account-card, .pref-row, .pref-link-row { padding: 14px 15px; }
+  .pref-row-stack, .pref-row-pwa { flex-direction: column; align-items: stretch; gap: 12px; }
+  .pref-segmented { width: 100%; }
+  .pref-pwa-btn { width: 100%; height: 38px; }
+  .pref-pwa-guide { padding: 12px 15px 14px; }
+}

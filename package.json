@@ -1,0 +1,22 @@
+{
+  "name": "biubiu-english",
+  "private": true,
+  "version": "0.5.0",
+  "license": "LicenseRef-NonCommercial-AllRightsReserved",
+  "type": "module",
+  "scripts": {
+    "install:all": "npm --prefix app ci && npm --prefix server ci",
+    "dev": "node scripts/dev.mjs",
+    "dev:app": "npm --prefix app run dev",
+    "build": "npm run build:app && npm run server:build",
+    "build:app": "npm --prefix app run build",
+    "start": "npm --prefix server run start",
+    "lint": "npm --prefix app run lint",
+    "server:dev": "npm --prefix server run dev",
+    "server:typecheck": "npm --prefix server run typecheck",
+    "server:build": "npm --prefix server run build",
+    "server:seed": "npm --prefix server run seed",
+    "gen:code": "node scripts/gen-code.mjs",
+    "check": "npm run lint && npm run server:typecheck && npm run build"
+  }
+}

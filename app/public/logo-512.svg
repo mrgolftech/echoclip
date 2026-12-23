@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="yt-red" x1="40" y1="40" x2="472" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DF5460" />
+      <stop offset="55%" stop-color="#CC3D4A" />
+      <stop offset="100%" stop-color="#AB2E3A" />
+    </linearGradient>
+    <linearGradient id="yt-shine" x1="256" y1="24" x2="256" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+    <filter id="play-shadow" x="120" y="130" width="240" height="260" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#5A141C" flood-opacity="0.30" />
+    </filter>
+  </defs>
+  <rect x="24" y="64" width="464" height="384" rx="108" fill="url(#yt-red)" />
+  <rect x="32" y="72" width="448" height="184" rx="96" fill="url(#yt-shine)" />
+  <g filter="url(#play-shadow)">
+    <path d="M164 178c0-18.8 20.6-30.2 36.6-20.3l116 71.8c15.1 9.3 15.1 31.3 0 40.6l-116 71.8c-16 9.9-36.6-1.5-36.6-20.3V178Z" fill="#FFFFFF" />
+  </g>
+  <path d="M344 198c18 16.5 29 36.5 29 58s-11 41.5-29 58" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="24" stroke-linecap="round" />
+  <path d="M388 160c28 26 44 59 44 96s-16 70-44 96" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="22" stroke-linecap="round" />
+</svg>

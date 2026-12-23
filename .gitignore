@@ -1,0 +1,45 @@
+# Dependencies and build outputs (root, app/, server/)
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+
+# Runtime data (SQLite DB, course media, exported content) & local scratch/test outputs
+data/
+test/
+backups/
+工程备份*.zip
+
+# Logs and local environment
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.local
+
+# Editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local credentials, databases and archives
+scripts/getcdn.md
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.err
+*.zip
+*.zip.sha256

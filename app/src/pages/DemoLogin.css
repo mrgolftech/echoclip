@@ -1,0 +1,17 @@
+.demo-login { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; background: var(--bg-primary); padding: 20px; font-family: inherit; }
+.demo-login-container { width: 100%; max-width: 400px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 24px; padding: 40px 32px; box-shadow: var(--shadow-lg); }
+.logo { text-align: center; margin-bottom: 40px; }
+.logo-img { width: 80px; height: 80px; margin: 0 auto; animation: pulse 1.5s ease-in-out infinite; }
+.logo-text { font-size: 24px; font-weight: 700; color: var(--text-primary); margin: 16px 0 8px; }
+.logo-subtitle { font-size: 14px; color: var(--text-secondary); margin: 0; }
+.demo-form { margin-bottom: 32px; }
+.input-group { margin-bottom: 16px; }
+.password-input { width: 100%; padding: 14px 16px; border: 2px solid var(--input-border); border-radius: 12px; background: var(--input-bg); color: var(--text-primary); font-size: 16px; transition: border-color 0.2s; outline: none; }
+.password-input:focus { border-color: var(--accent); }
+.submit-btn { width: 100%; padding: 14px; background: var(--accent); color: white; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+.submit-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.submit-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.error-message { margin-top: 12px; padding: 10px; background: #FEE2E2; color: #DC2626; border-radius: 8px; font-size: 14px; text-align: center; }
+.demo-notice { text-align: center; font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+.demo-notice a { color: var(--accent); text-decoration: none; }
+@keyframes pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.95); opacity: 0.7; } }

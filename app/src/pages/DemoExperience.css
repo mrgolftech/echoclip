@@ -1,0 +1,8 @@
+.demo-experience { min-height: 100vh; background: #f9fafb; padding-top: 42px; padding-bottom: 84px; }
+.demo-banner { position: fixed; inset: 0 0 auto; z-index: 220; min-height: 42px; padding: 10px 16px; background: linear-gradient(90deg, var(--accent), var(--accent-hover)); color: #fff; text-align: center; font-size: 14px; }
+.demo-banner a { margin-left: 8px; color: inherit; font-weight: 600; text-decoration: underline; }
+.demo-counts { position: fixed; top: 50%; right: 0; z-index: 215; display: flex; transform: translateY(-50%); flex-direction: column; gap: 2px; padding: 7px 5px; border-radius: 8px 0 0 8px; background: var(--accent-hover); color: #fff; font-size: 10px; box-shadow: 0 4px 12px rgb(0 0 0 / 18%); }
+.demo-loading { display: grid; min-height: 100vh; place-items: center; }
+@media (max-width: 767px) {
+  .demo-experience { padding-bottom: 78px; }
+}

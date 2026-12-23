@@ -1,0 +1,127 @@
+import { API_BASE, AUTH_TOKEN_KEY, AUTH_USER_KEY } from '../config/app-contract.js'
+
+const GET_CACHE = new Map()
+const IN_FLIGHT = new Map()
+const DICT_CACHE = new Map()
+const CACHE_TTL = 30_000
+const STATIC_TTL = 300_000
+
+export function clearApiCache(prefix = '') {
+  if (!prefix) { GET_CACHE.clear(); return }
+  for (const k of GET_CACHE.keys()) if (k.startsWith(prefix)) GET_CACHE.delete(k)
+}
+
+const authHeaders = () => {
+  const t = localStorage.getItem(AUTH_TOKEN_KEY)
+  return t ? { Authorization: 'Bearer ' + t } : {}
+}
+
+async function request(path, options = {}, { cacheTtl = 0, invalidate } = {}) {
+  const method = (options.method || 'GET').toUpperCase()
+  const isGet = method === 'GET'
+  const now = Date.now()
+  if (isGet && cacheTtl > 0) {
+    const hit = GET_CACHE.get(path)
+    if (hit && hit.exp > now) return hit.data
+    if (IN_FLIGHT.has(path)) return IN_FLIGHT.get(path)
+  }
+
+  const run = (async () => {
+    const res = await fetch(API_BASE + path, {
+      ...options,
+      headers: { ...authHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+    })
+    const data = await res.json().catch(() => null)
+    if (res.status === 401) {
+      clearApiCache()
+      localStorage.removeItem(AUTH_TOKEN_KEY)
+      localStorage.removeItem(AUTH_USER_KEY)
+      window.dispatchEvent(new Event('auth-expired'))
+    }
+    if (!res.ok) throw new Error(data?.message || data?.error || '请求失败（' + res.status + '）')
+    if (data?.success === false) throw new Error(data.message || '请求失败')
+    if (isGet && cacheTtl > 0) {
+      if (GET_CACHE.size > 120) GET_CACHE.clear()
+      GET_CACHE.set(path, { data, exp: Date.now() + cacheTtl })
+    } else if (invalidate) {
+      for (const p of Array.isArray(invalidate) ? invalidate : [invalidate]) clearApiCache(p)
+    }
+    return data
+  })()
+
+  if (isGet && cacheTtl > 0) {
+    IN_FLIGHT.set(path, run)
+    try { return await run } finally { IN_FLIGHT.delete(path) }
+  }
+  return run
+}
+
+const json = (method, body) => ({ method, body: JSON.stringify(body) })
+const qs = (obj) => new URLSearchParams(obj).toString()
+
+const api = {
+  clearCache: clearApiCache,
+  getVideos: (filters = {}) => {
+    const p = { ...filters }
+    if (p.difficulty && !p.level) p.level = p.difficulty
+    delete p.difficulty
+    for (const k of ['category', 'accent', 'gender']) if (!p[k] || p[k] === '全部') delete p[k]
+    for (const k of Object.keys(p)) if (p[k] === undefined || p[k] === null || p[k] === '') delete p[k]
+    const q = qs(p)
+    return request('/api/videos' + (q ? '?' + q : ''), {}, { cacheTtl: STATIC_TTL })
+  },
+  getVideoById: (id) => request('/api/videos/' + id, {}, { cacheTtl: STATIC_TTL }),
+  getVideoByEpisode: (ep) => request('/api/videos/episode/' + ep, {}, { cacheTtl: STATIC_TTL }),
+  search: (q, page = 1, page_size = 20) => request('/api/search?' + qs({ q, page, page_size }), {}, { cacheTtl: CACHE_TTL }),
+  getVocabOccurrences: (word, exclude_video_id = '') => request('/api/vocab/occurrences?' + qs({ word, exclude_video_id }), {}, { cacheTtl: STATIC_TTL }),
+  getNotes: (vid) => request('/api/notes/' + vid, {}, { cacheTtl: CACHE_TTL }),
+  saveNote: (video_id, subtitle_index, content) => request('/api/notes', json('POST', { video_id, subtitle_index, content }), { invalidate: ['/api/notes/', '/api/user/stats'] }),
+  deleteNote: (vid, idx) => request('/api/notes/' + vid + '/' + idx, { method: 'DELETE' }, { invalidate: ['/api/notes/', '/api/user/stats'] }),
+  lookupWord: async (term, { videoId, subtitleIndex } = {}) => {
+    const key = String(term || '').trim().toLowerCase() + '|' + (videoId ?? '')
+    const hit = DICT_CACHE.get(key)
+    if (hit) return hit
+    const res = await request('/api/dict/lookup', json('POST', {
+      term, word: term,
+      ...(videoId !== undefined ? { videoId } : {}),
+      ...(subtitleIndex !== undefined && subtitleIndex !== null ? { subtitleIndex } : {}),
+    }))
+    if (DICT_CACHE.size > 300) DICT_CACHE.clear()
+    DICT_CACHE.set(key, res)
+    return res
+  },
+  getDictAudioUrl: (word, accent = 'us') => API_BASE + '/api/dict/audio?word=' + encodeURIComponent(word) + '&accent=' + encodeURIComponent(accent),
+  login: (phone, password, deviceId, deviceName) => request('/api/auth/login', json('POST', { phone, password, deviceId, deviceName }), { invalidate: '/api/user/' }),
+  register: ({ code, phone, password, nickname, deviceId, deviceName }) => request('/api/auth/register', json('POST', { code, phone, password, nickname, deviceId, deviceName }), { invalidate: '/api/user/' }),
+  getActivationInfo: (code) => request('/api/activate/' + encodeURIComponent(code)),
+  activateAccount: (code, payload) => request('/api/activate/' + encodeURIComponent(code), json('POST', payload)),
+  verifyActivationLink: (code) => request('/api/auth/verify-link', json('POST', { code, token: code })),
+  resetPasswordByLink: (code, newPassword) => request('/api/auth/reset-by-link', json('POST', { code, token: code, newPassword })),
+  getMe: () => request('/api/auth/me', {}, { cacheTtl: CACHE_TTL }),
+  changePassword: (oldPassword, newPassword) => request('/api/auth/change-password', json('POST', { oldPassword, newPassword })),
+  getProgress: () => request('/api/user/progress', {}, { cacheTtl: CACHE_TTL }),
+  saveProgress: (payload) => request('/api/user/progress', json('POST', payload), { invalidate: ['/api/user/progress', '/api/user/recent-learning', '/api/user/stats'] }),
+  deleteProgress: (id) => request('/api/user/progress/' + id, { method: 'DELETE' }, { invalidate: ['/api/user/progress', '/api/user/recent-learning', '/api/user/stats'] }),
+  getRecentLearning: () => request('/api/user/recent-learning', {}, { cacheTtl: CACHE_TTL }),
+  getFavorites: () => request('/api/user/favorites', {}, { cacheTtl: CACHE_TTL }),
+  addFavorite: (video_id, item_type = 'video', item_id = video_id) => request('/api/user/favorites', json('POST', { video_id, item_type, item_id }), { invalidate: ['/api/user/favorites', '/api/user/stats'] }),
+  removeFavorite: (id) => request('/api/user/favorites/' + id, { method: 'DELETE' }, { invalidate: ['/api/user/favorites', '/api/user/stats'] }),
+  getNotebooks: () => request('/api/user/notebooks', {}, { cacheTtl: CACHE_TTL }),
+  createNotebook: (name, color) => request('/api/user/notebooks', json('POST', { name, ...(color ? { color } : {}) }), { invalidate: ['/api/user/notebooks', '/api/user/stats'] }),
+  updateNotebook: (id, data) => request('/api/user/notebooks/' + id, json('PUT', data), { invalidate: '/api/user/notebooks' }),
+  deleteNotebook: (id) => request('/api/user/notebooks/' + id, { method: 'DELETE' }, { invalidate: ['/api/user/notebooks', '/api/user/stats'] }),
+  getNotebookItems: (id) => request('/api/user/notebooks/' + id + '/items', {}, { cacheTtl: CACHE_TTL }),
+  addNotebookItem: (nbId, item_type, item_id, video_id) => request('/api/user/notebooks/' + nbId + '/items', json('POST', { item_type, item_id, video_id }), { invalidate: ['/api/user/notebooks', '/api/user/stats'] }),
+  removeNotebookItem: (nbId, _type, itemId) => request('/api/user/notebooks/' + nbId + '/items/' + itemId, { method: 'DELETE' }, { invalidate: ['/api/user/notebooks', '/api/user/stats'] }),
+  getAllReviewStates: () => request('/api/user/review-states', {}, { cacheTtl: CACHE_TTL }),
+  updateReviewState: (payload) => request('/api/user/review-states', json('POST', payload), { invalidate: ['/api/user/review-states', '/api/user/notebooks', '/api/user/stats', '/api/user/review-logs'] }),
+  getReviewLogs: (days = 7) => request('/api/user/review-logs?days=' + days, {}, { cacheTtl: CACHE_TTL }),
+  getStats: (days = 7) => request('/api/user/stats?days=' + days, {}, { cacheTtl: CACHE_TTL }),
+  getDevices: () => request('/api/user/devices'),
+  removeDevice: (id) => request('/api/user/devices/' + id, { method: 'DELETE' }),
+  updateProfile: (payload) => request('/api/user/profile', json('PUT', payload), { invalidate: '/api/auth/me' }),
+  updateEmail: (email) => request('/api/user/email', json('PUT', { email }), { invalidate: '/api/auth/me' }),
+  submitFeedback: (payload) => request('/api/user/feedback', json('POST', payload)),
+}
+
+export default api
