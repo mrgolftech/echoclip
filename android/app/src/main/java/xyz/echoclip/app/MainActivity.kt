@@ -28,6 +28,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
@@ -67,6 +69,7 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val sysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         applySystemBars(sysDark)
 
@@ -77,6 +80,19 @@ class MainActivity : AppCompatActivity() {
             )
             setBackgroundColor(if (sysDark) Color.parseColor("#0F0F0F") else Color.WHITE)
         }
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+            if (customView != null) {
+                v.setPadding(0, 0, 0, 0)
+            } else {
+                val safe = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars()
+                        or WindowInsetsCompat.Type.displayCutout()
+                        or WindowInsetsCompat.Type.ime()
+                )
+                v.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            }
+            insets
+        }
         webView = createWebView()
         rootContainer.addView(
             webView,
@@ -86,6 +102,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         setContentView(rootContainer)
+        ViewCompat.requestApplyInsets(rootContainer)
         setupBackHandler()
         webView.loadUrl(BuildConfig.APP_URL)
     }
@@ -202,6 +219,7 @@ class MainActivity : AppCompatActivity() {
             }
             customView = view
             customViewCallback = callback
+            rootContainer.setPadding(0, 0, 0, 0)
             webView.visibility = View.GONE
             rootContainer.addView(
                 view,
@@ -232,13 +250,18 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowInsetsControllerCompat(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
+        ViewCompat.requestApplyInsets(rootContainer)
     }
 
     @Suppress("DEPRECATION")
     private fun applySystemBars(isDark: Boolean) {
         val bg = if (isDark) Color.parseColor("#0F0F0F") else Color.WHITE
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        val barColor = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) Color.TRANSPARENT else bg
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         if (::rootContainer.isInitialized) rootContainer.setBackgroundColor(bg)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !isDark
