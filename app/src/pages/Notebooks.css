@@ -15,11 +15,11 @@
 .deck-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .deck-section-head h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--text-secondary); }
 .deck-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-bottom: 24px; }
-.deck-card { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 15px 16px; border-radius: 15px; background: var(--bg-card); border: 1.5px solid var(--border-color); cursor: pointer; transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.15s ease, background 0.16s ease; }
+.deck-card { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 15px 16px; border-radius: 15px; background: var(--bg-card); border: 1.5px solid var(--border-color); cursor: pointer; transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.15s ease, background 0.16s ease; }
 .deck-card:hover { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: var(--shadow-sm); }
 .deck-card.active { border-color: var(--accent); background: linear-gradient(155deg, var(--accent-light) 0%, var(--bg-card) 60%); box-shadow: 0 6px 20px var(--accent-light); }
-.deck-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.deck-card-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.deck-card-title { margin: 0; min-width: 0; font-size: 15px; font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-card-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .deck-due-badge { padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .deck-card-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 14px; border-radius: 15px; border: 1.5px dashed var(--border-strong); background: transparent; color: var(--text-secondary); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease; }
@@ -32,7 +32,7 @@
 .deck-menu-pop button:hover { background: var(--bg-elevated); }
 .deck-menu-pop button.danger { color: var(--danger); }
 .deck-menu-pop button.danger:hover { background: var(--danger-bg); }
-.deck-workspace { padding: 20px 22px 24px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); }
+.deck-workspace { min-width: 0; padding: 20px 22px 24px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); }
 .deck-ws-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid var(--border-color); }
 .deck-ws-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .deck-ws-title h2 { margin: 0; font-size: 19px; font-weight: 800; color: var(--text-primary); }
@@ -45,22 +45,23 @@
 .deck-loading, .deck-empty-box { padding: 48px 20px; text-align: center; color: var(--text-secondary); font-size: 14px; }
 .deck-empty-box h3 { margin: 10px 0 6px; font-size: 16px; font-weight: 700; color: var(--text-primary); }
 .deck-empty-box p { margin: 0; font-size: 13.5px; color: var(--text-muted); }
-.deck-sentence-list { display: grid; gap: 12px; }
-.deck-quote-card { padding: 16px 18px 13px; border-radius: 14px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-left: 3px solid var(--accent); }
-.deck-quote-en { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.55; color: var(--text-primary); }
-.deck-quote-cn { margin: 5px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
-.deck-vocab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-.deck-vocab-card { display: flex; flex-direction: column; padding: 15px 16px 12px; border-radius: 14px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.deck-sentence-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.deck-quote-card { min-width: 0; max-width: 100%; overflow: hidden; padding: 16px 18px 13px; border-radius: 14px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-left: 3px solid var(--accent); }
+.deck-quote-en { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.55; color: var(--text-primary); overflow-wrap: anywhere; }
+.deck-quote-cn { margin: 5px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.deck-vocab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.deck-vocab-card { min-width: 0; display: flex; flex-direction: column; padding: 15px 16px 12px; border-radius: 14px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
 .deck-vocab-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.deck-vocab-head > div { min-width: 0; }
 .deck-vocab-word { font-size: 17px; font-weight: 800; color: var(--text-primary); word-break: break-word; }
 .deck-vocab-phonetic { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .deck-audio-btn { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); cursor: pointer; flex-shrink: 0; }
 .deck-audio-btn:hover { border-color: var(--accent-ring); background: var(--accent-light); color: var(--accent); }
-.deck-vocab-meaning { margin: 9px 0 0; flex: 1; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); }
-.deck-item-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); }
+.deck-vocab-meaning { margin: 9px 0 0; flex: 1; font-size: 13.5px; line-height: 1.55; color: var(--text-secondary); overflow-wrap: anywhere; }
+.deck-item-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); min-width: 0; }
 .deck-item-footer.compact { margin-top: 10px; padding-top: 9px; }
-.deck-source-chip { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
-.deck-item-actions { display: flex; align-items: center; gap: 6px; }
+.deck-source-chip { min-width: 0; flex: 1 1 180px; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.deck-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .deck-study-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 600; text-decoration: none; }
 .deck-study-link:hover { background: var(--accent-soft); }
 .deck-remove-btn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; }
@@ -90,5 +91,6 @@
   .deck-segmented { flex: 1; display: grid; grid-template-columns: 1fr 1fr; }
   .deck-segmented button { justify-content: center; }
   .deck-start-btn { width: 100%; justify-content: center; }
-  .deck-source-chip { max-width: 100%; }
+  .deck-quote-card { padding: 14px 14px 12px; }
+  .deck-source-chip { flex: 1 1 100%; max-width: 100%; }
 }

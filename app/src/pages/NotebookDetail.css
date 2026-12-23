@@ -35,7 +35,7 @@
 .rvs-expr-example .en { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-primary); }
 .rvs-expr-example .cn { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
 .rvs-source-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border-color); flex-wrap: wrap; }
-.rvs-source-meta { font-size: 12.5px; color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rvs-source-meta { flex: 1 1 180px; max-width: 100%; font-size: 12.5px; color: var(--text-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rvs-source-link { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--accent); text-decoration: none; flex-shrink: 0; }
 .rvs-source-link:hover { text-decoration: underline; }
 .rvs-dock { position: sticky; bottom: 0; z-index: 20; margin-top: 16px; padding: 12px 0 14px; background: var(--bg-primary); border-top: 1px solid var(--border-color); }

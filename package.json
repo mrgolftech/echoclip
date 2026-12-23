@@ -1,7 +1,7 @@
 {
   "name": "biubiu-english",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "license": "LicenseRef-NonCommercial-AllRightsReserved",
   "type": "module",
   "scripts": {

@@ -21,8 +21,8 @@
 .lib-empty p { margin: 0; font-size: 13.5px; color: var(--text-secondary); }
 .lib-empty-cta { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 9px 18px; border-radius: 999px; background: var(--accent); color: #ffffff; text-decoration: none; font-size: 13.5px; font-weight: 600; }
 .lib-empty-cta:hover { background: var(--accent-hover); }
-.lib-video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
-.lib-video-card { position: relative; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); text-decoration: none; color: inherit; transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+.lib-video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+.lib-video-card { position: relative; min-width: 0; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-color); text-decoration: none; color: inherit; transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
 .lib-video-card:hover { transform: translateY(-2px); border-color: var(--border-strong); box-shadow: var(--shadow); }
 .lib-video-cover { position: relative; aspect-ratio: 16 / 9; background: var(--bg-elevated); overflow: hidden; }
 .lib-video-cover img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.28s ease; }
@@ -38,13 +38,13 @@
 .lib-stars { color: var(--warning-text); letter-spacing: 1px; }
 .lib-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .lib-tags span { padding: 2px 8px; border-radius: 6px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 11.5px; font-weight: 500; }
-.lib-sentence-list { display: grid; gap: 14px; }
-.lib-quote-card { padding: 18px 20px 14px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); border-left: 3px solid var(--accent); box-shadow: var(--shadow-sm); transition: border-color 0.16s ease, box-shadow 0.16s ease; }
+.lib-sentence-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.lib-quote-card { min-width: 0; max-width: 100%; overflow: hidden; padding: 18px 20px 14px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); border-left: 3px solid var(--accent); box-shadow: var(--shadow-sm); transition: border-color 0.16s ease, box-shadow 0.16s ease; }
 .lib-quote-card:hover { border-color: var(--border-strong); border-left-color: var(--accent); box-shadow: var(--shadow); }
-.lib-quote-en { margin: 0; font-size: 16.5px; font-weight: 600; line-height: 1.58; color: var(--text-primary); }
-.lib-quote-cn { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
-.lib-vocab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-.lib-vocab-card { display: flex; flex-direction: column; padding: 16px 18px 14px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease; }
+.lib-quote-en { margin: 0; font-size: 16.5px; font-weight: 600; line-height: 1.58; color: var(--text-primary); overflow-wrap: anywhere; }
+.lib-quote-cn { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--text-secondary); overflow-wrap: anywhere; }
+.lib-vocab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+.lib-vocab-card { min-width: 0; display: flex; flex-direction: column; padding: 16px 18px 14px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease; }
 .lib-vocab-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow); transform: translateY(-1px); }
 .lib-vocab-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .lib-vocab-title { min-width: 0; }
@@ -53,10 +53,10 @@
 .lib-audio-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-elevated); color: var(--text-secondary); cursor: pointer; flex-shrink: 0; transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
 .lib-audio-btn:hover { background: var(--accent-light); border-color: var(--accent-ring); color: var(--accent); }
 .lib-vocab-meaning { margin: 10px 0 0; flex: 1; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
-.lib-card-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.lib-card-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color); min-width: 0; }
 .lib-card-footer.compact { margin-top: 12px; padding-top: 10px; }
-.lib-source-chip { font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
-.lib-card-actions { display: flex; align-items: center; gap: 6px; }
+.lib-source-chip { min-width: 0; flex: 1 1 180px; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.lib-card-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .lib-btn-ghost, .lib-btn-accent { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: 0; transition: background 0.15s ease, color 0.15s ease; }
 .lib-btn-ghost { background: var(--bg-elevated); color: var(--text-secondary); }
 .lib-btn-ghost:hover { background: var(--chip-hover); color: var(--text-primary); }
@@ -88,5 +88,5 @@
   .lib-segmented button { justify-content: center; padding: 0 6px; font-size: 13px; }
   .lib-quote-card { padding: 14px 16px 12px; }
   .lib-quote-en { font-size: 15.5px; }
-  .lib-source-chip { max-width: 100%; }
+  .lib-source-chip { flex: 1 1 100%; max-width: 100%; }
 }
