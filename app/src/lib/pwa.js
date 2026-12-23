@@ -1,7 +1,9 @@
+import { isNativeApp } from './native.js'
+
 const PWA_EVENT = 'echoclip-pwa-change'
 let deferredPrompt = null, installedFlag = false, initialized = false
 
-export const isStandaloneMode = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true || installedFlag)
+export const isStandaloneMode = () => typeof window !== 'undefined' && (isNativeApp() || window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true || installedFlag)
 export function detectPwaPlatform() {
   if (typeof navigator === 'undefined') return 'desktop'
   const ua = navigator.userAgent || ''
@@ -9,8 +11,9 @@ export function detectPwaPlatform() {
   return /Android/i.test(ua) ? 'android' : 'desktop'
 }
 export const getPwaState = () => {
+  const nativeApp = isNativeApp()
   const standalone = isStandaloneMode()
-  return { standalone, canPrompt: Boolean(deferredPrompt) && !standalone, platform: detectPwaPlatform(), isSecureContext: typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true }
+  return { nativeApp, standalone, canPrompt: Boolean(deferredPrompt) && !standalone, platform: detectPwaPlatform(), isSecureContext: typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true }
 }
 const emit = () => typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent(PWA_EVENT, { detail: getPwaState() }))
 

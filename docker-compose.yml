@@ -1,7 +1,7 @@
 # Copyright (c) 2026 mrgolftech / EchoClip STUDIO. All Rights Reserved. Non-Commercial Use Only.
 services:
   echoclip:
-    image: ghcr.io/mrgolftech/echoclip:v0.5.2
+    image: ghcr.io/mrgolftech/echoclip:v0.6
     container_name: echoclip
     restart: unless-stopped
     ports:

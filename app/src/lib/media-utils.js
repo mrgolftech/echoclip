@@ -1,10 +1,13 @@
 import api from '../services/api'
+import { speakNative } from './native.js'
 
 export const unwrap = (res, fb = []) => res?.data ?? res ?? fb
 export const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function speakText(text, rate = 0.92) {
-  if (!text || !('speechSynthesis' in window)) return
+  if (!text) return
+  if (speakNative(text, rate)) return
+  if (!('speechSynthesis' in window)) return
   try {
     window.speechSynthesis.cancel()
     const u = new SpeechSynthesisUtterance(text)

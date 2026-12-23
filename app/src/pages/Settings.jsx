@@ -63,7 +63,7 @@ export default function Settings({ user, onLogout }) {
       </div>
 
       <div className="pref-section">
-        <span className="pref-section-label">偏好与桌面应用</span>
+        <span className="pref-section-label">{pwa.nativeApp ? '显示偏好' : '偏好与桌面应用'}</span>
         <div className="pref-group">
           <div className="pref-row pref-row-stack">
             <div className="pref-row-main">
@@ -79,6 +79,7 @@ export default function Settings({ user, onLogout }) {
             </div>
           </div>
 
+          {!pwa.nativeApp && (
           <div className={'pref-row pref-row-pwa' + (pwa.standalone ? ' is-installed' : '')}>
             <div className="pref-row-main">
               <div className="pref-row-icon is-brand"><Icon name="smartPhone" size={18} /></div>
@@ -96,8 +97,9 @@ export default function Settings({ user, onLogout }) {
               </button>
             )}
           </div>
+          )}
 
-          {!pwa.standalone && !pwa.canPrompt && pwaGuideOpen && (
+          {!pwa.nativeApp && !pwa.standalone && !pwa.canPrompt && pwaGuideOpen && (
             <div className="pref-pwa-guide">
               <ol>{pwaSteps.map((s) => <li key={s}>{s}</li>)}</ol>
               {!pwa.isSecureContext && <p>当前为局域网 HTTP 访问：可通过浏览器菜单添加桌面快捷图标；部署 HTTPS 域名后将自动支持一键安装与离线缓存。</p>}

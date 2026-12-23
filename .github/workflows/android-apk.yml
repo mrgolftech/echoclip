@@ -1,0 +1,145 @@
+# Copyright (c) 2026 mrgolftech / EchoClip STUDIO. All Rights Reserved. Non-Commercial Use Only.
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Target EchoClip HTTPS URL (leave empty to use ECHOCLIP_APP_URL secret/var)"
+        required: false
+        type: string
+      version_name:
+        description: "APK versionName (leave empty to read package.json)"
+        required: false
+        type: string
+      version_code:
+        description: "APK versionCode integer (leave empty to auto-derive)"
+        required: false
+        type: string
+      create_release:
+        description: "Publish APK to GitHub Release"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "app-v*"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Resolve build metadata & signing
+        id: meta
+        env:
+          INPUT_URL: ${{ inputs.app_url }}
+          SECRET_URL: ${{ secrets.ECHOCLIP_APP_URL }}
+          VAR_URL: ${{ vars.ECHOCLIP_APP_URL }}
+          INPUT_VER: ${{ inputs.version_name }}
+          INPUT_CODE: ${{ inputs.version_code }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          APP_URL="${INPUT_URL:-${SECRET_URL:-$VAR_URL}}"
+          if [ -z "$APP_URL" ]; then
+            echo "::error::Missing target URL. Provide workflow_dispatch input 'app_url' or set repository secret/variable ECHOCLIP_APP_URL."
+            exit 1
+          fi
+          echo "::add-mask::$APP_URL"
+          echo "ECHOCLIP_APP_URL=$APP_URL" >> "$GITHUB_ENV"
+
+          PKG_VER=$(node -p "require('./package.json').version")
+          if [ -n "$INPUT_VER" ]; then
+            VER_NAME="$INPUT_VER"
+          elif [[ "${GITHUB_REF_NAME}" == app-v* ]]; then
+            VER_NAME="${GITHUB_REF_NAME#app-v}"
+          else
+            VER_NAME="$PKG_VER"
+          fi
+
+          if [ -n "$INPUT_CODE" ]; then
+            VER_CODE="$INPUT_CODE"
+          else
+            VER_CODE=$(node -e "const p='$VER_NAME'.replace(/^v/,'').split('.').map(x=>parseInt(x,10)||0); console.log((p[0]||0)*10000+(p[1]||0)*100+(p[2]||0)||1)")
+          fi
+
+          SIGN_MODE="debug-signed"
+          if [ -n "$KS_B64" ]; then
+            KS_FILE="${RUNNER_TEMP}/echoclip-release.jks"
+            printf '%s' "$KS_B64" | base64 -d > "$KS_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            SIGN_MODE="release"
+          fi
+
+          echo "version_name=$VER_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
+          echo "sign_mode=$SIGN_MODE" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=$VER_NAME ($VER_CODE), sign=$SIGN_MODE"
+
+      - name: Build Android APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle -p android assembleRelease --no-daemon \
+            -PappUrl="${ECHOCLIP_APP_URL}" \
+            -PappVersionName="${{ steps.meta.outputs.version_name }}" \
+            -PappVersionCode="${{ steps.meta.outputs.version_code }}"
+
+      - name: Package & checksum APK
+        id: pkg
+        run: |
+          RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "::error::Release APK not found"
+            exit 1
+          fi
+          OUT_DIR="${RUNNER_TEMP}/apk-out"
+          mkdir -p "$OUT_DIR"
+          APK_NAME="EchoClip-v${{ steps.meta.outputs.version_name }}-${{ steps.meta.outputs.sign_mode }}.apk"
+          cp "$RAW_APK" "${OUT_DIR}/${APK_NAME}"
+          (cd "$OUT_DIR" && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+          ls -lh "$OUT_DIR"
+          echo "apk_path=${OUT_DIR}/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${OUT_DIR}/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EchoClip-Android-v${{ steps.meta.outputs.version_name }}
+          path: |
+            ${{ steps.pkg.outputs.apk_path }}
+            ${{ steps.pkg.outputs.sha_path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/app-v') || inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="app-v${{ steps.meta.outputs.version_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.pkg.outputs.apk_path }}" "${{ steps.pkg.outputs.sha_path }}" --clobber
+          else
+            gh release create "$TAG" "${{ steps.pkg.outputs.apk_path }}" "${{ steps.pkg.outputs.sha_path }}" \
+              --title "EchoClip Android v${{ steps.meta.outputs.version_name }}" \
+              --notes "EchoClip Android WebView shell (Non-Commercial Use Only). Signing mode: ${{ steps.meta.outputs.sign_mode }}."
+          fi

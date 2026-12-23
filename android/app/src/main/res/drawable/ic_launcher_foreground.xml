@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded play triangle centered inside 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34.2,41.6c0,-2.9 3.2,-4.7 5.7,-3.1l17.7,11.0c2.3,1.5 2.3,4.8 0,6.3l-17.7,11.0c-2.5,1.5 -5.7,-0.2 -5.7,-3.1z" />
+    <!-- Inner soundwave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M64.0,46.4A12.0,12.0 0,0 1,64.0 61.6"
+        android:strokeWidth="3.5"
+        android:strokeColor="#F5FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Outer soundwave arc -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M69.2,41.2A19.2,19.2 0,0 1,69.2 66.8"
+        android:strokeWidth="3.5"
+        android:strokeColor="#B8FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

@@ -6,7 +6,9 @@ import './index.css'
 import App from './App.jsx'
 import './dark-theme.css'
 import { initPwaInstallCapture } from './lib/pwa.js'
+import { initNativeShell } from './lib/native.js'
 
+initNativeShell()
 initPwaInstallCapture()
 
 createRoot(document.getElementById('root')).render(

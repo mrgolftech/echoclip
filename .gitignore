@@ -43,3 +43,12 @@ scripts/getcdn.md
 *.err
 *.zip
 *.zip.sha256
+
+# Android build outputs and signing keys (never commit)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.keystore
+*.jks
+*.apk

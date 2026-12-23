@@ -1,3 +1,5 @@
+import { syncNativeTheme } from './native.js'
+
 export const THEME_STORAGE_KEY = 'bbEnglish_theme'
 const THEME_EVENT = 'echoclip-theme-change'
 const norm = (m) => (m === 'dark' || m === 'light' || m === 'system' ? m : 'system')
@@ -9,6 +11,7 @@ export function applyTheme(mode = getStoredTheme(), { persist = true } = {}) {
   if (persist) localStorage.setItem(THEME_STORAGE_KEY, n)
   const isDark = resolveIsDark(n)
   document.documentElement.classList.toggle('dark', isDark)
+  syncNativeTheme(isDark)
   window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { mode: n, isDark } }))
   return { mode: n, isDark }
 }
