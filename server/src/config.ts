@@ -22,7 +22,7 @@ export const config = {
   database: { path: process.env.DATABASE_PATH || path.join(dataRoot, 'biubiu.db') },
   content: { path: contentPath },
   web: { distDir: process.env.WEB_DIST_DIR || path.join(projectRoot, 'app', 'dist') },
-  rateLimit: { windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10), max: parseInt(process.env.RATE_LIMIT_MAX || '100', 10) },
+  rateLimit: { windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10), max: parseInt(process.env.RATE_LIMIT_MAX || '1500', 10) },
   cors: { origins: corsList.length ? corsList : (env === 'production' && prodOrigin ? [prodOrigin] : []) },
   trustProxy: tp === 'true' ? true : /^\d+$/.test(tp) ? Number.parseInt(tp, 10) : false,
   jsonBodyLimit: process.env.JSON_BODY_LIMIT || '256kb',

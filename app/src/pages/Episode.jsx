@@ -930,6 +930,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                   <div className="video-aspect">
                     <video
                       ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={playableMediaUrlOf(video)}
+                      poster={video?.cover || ''}
                       playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
                       onClick={togglePlay}
                       onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; schedulePendingRestore(e.currentTarget) }}

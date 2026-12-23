@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -191,6 +192,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createWebChromeClient() = object : WebChromeClient() {
+        override fun getDefaultVideoPoster(): Bitmap {
+            return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+
         override fun onPermissionRequest(request: PermissionRequest) {
             runOnUiThread {
                 val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
