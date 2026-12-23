@@ -1,7 +1,7 @@
 {
   "name": "biubiu-english-app",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "LicenseRef-NonCommercial-AllRightsReserved",
   "type": "module",
   "scripts": {

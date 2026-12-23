@@ -1,14 +1,16 @@
-const CACHE_NAME = 'echoclip-app-v3'
-const IS_VITE_DEV = ['5173', '5174'].includes(self.location.port)
+const CACHE_NAME = 'echoclip-app-v4'
+const IS_VITE_DEV = ['5173', '5174', '5175'].includes(self.location.port)
 const APP_SHELL = [
   '/',
   '/index.html',
-  '/manifest.webmanifest',
-  '/logo-192.png',
-  '/logo-512.png',
-  '/logo-32.png',
-  '/logo-180.png',
-  '/favicon.svg',
+  '/manifest.webmanifest?v=4',
+  '/logo-192.png?v=4',
+  '/logo-512.png?v=4',
+  '/icon-maskable-192.png?v=4',
+  '/icon-maskable-512.png?v=4',
+  '/logo-32.png?v=4',
+  '/logo-180.png?v=4',
+  '/favicon.svg?v=4',
 ]
 
 self.addEventListener('install', (event) => {
