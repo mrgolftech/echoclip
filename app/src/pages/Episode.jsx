@@ -156,7 +156,6 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const transcriptItemRefs = useRef(new Map())
   const previousTimeRef = useRef(0)
   const pendingRestoreRef = useRef(null)
-  const restoreTimerRef = useRef(null)
   const mediaRecorderRef = useRef(null)
   const mediaStreamRef = useRef(null)
   const recordingBlobsRef = useRef({})
@@ -252,26 +251,34 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const cancelPendingRestore = useCallback(() => {
     pendingRestoreRef.current = null
-    if (restoreTimerRef.current !== null) { window.clearTimeout(restoreTimerRef.current); restoreTimerRef.current = null }
   }, [])
 
-  const schedulePendingRestore = useCallback((media) => {
+  const applyPendingSeek = useCallback((media) => {
     const pending = pendingRestoreRef.current
-    if (!media || !pending || media.readyState < 1) return
-    if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current)
-    restoreTimerRef.current = window.setTimeout(() => {
-      restoreTimerRef.current = null
-      const latest = pendingRestoreRef.current
-      if (!latest || mediaRef.current !== media || media.readyState < 1) return
-      const reqTime = Number(latest.time)
-      if (!Number.isFinite(reqTime) || reqTime <= 0) { pendingRestoreRef.current = null; return }
-      const maxT = Number.isFinite(media.duration) && media.duration > 0 ? Math.max(media.duration - 0.05, 0) : reqTime
-      const target = Math.min(reqTime, maxT)
-      if (Math.abs(media.currentTime - target) < 0.05) {
-        pendingRestoreRef.current = null; previousTimeRef.current = media.currentTime
-        setCurrentTime(media.currentTime); setCurrentCueIndex(latest.index)
-      } else media.currentTime = target
-    }, 300)
+    if (!media || !pending || media.readyState < 1) return false
+    const reqTime = Number(pending.time)
+    if (!Number.isFinite(reqTime) || reqTime < 0) {
+      pendingRestoreRef.current = null
+      return false
+    }
+    const maxT = Number.isFinite(media.duration) && media.duration > 0 ? Math.max(media.duration - 0.05, 0) : reqTime
+    const target = Math.min(Math.max(reqTime, 0), maxT)
+    if (Math.abs(media.currentTime - target) < 0.05) {
+      pendingRestoreRef.current = null
+      previousTimeRef.current = media.currentTime
+      setCurrentTime(media.currentTime)
+      setCurrentCueIndex(pending.index)
+      return true
+    }
+    try {
+      media.currentTime = target
+      previousTimeRef.current = target
+      setCurrentTime(target)
+      setCurrentCueIndex(pending.index)
+      return true
+    } catch {
+      return false
+    }
   }, [])
 
   useEffect(() => {
@@ -288,7 +295,6 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     return () => { active = false }
   }, [cancelPendingRestore, resolvedEpisode])
 
-  useEffect(() => () => { if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current) }, [])
   useEffect(() => {
     localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode)
     if (MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode)) lastSubtitleModeRef.current = studyMode
@@ -297,22 +303,47 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   useEffect(() => {
     if (!video?.id) return
     localStorage.setItem(PLAYER_STORAGE_KEYS.lastVisitedVideo, JSON.stringify({ video_id: video.id, episode: video.episode, title: video.title }))
+    const mode = searchParams.get('mode')
+    const itemType = searchParams.get('type')
+    const rawIdx = searchParams.get('index')
+    const idx = rawIdx !== null && rawIdx !== '' ? Number.parseInt(rawIdx, 10) : Number.NaN
+    const hasExplicitMode = STUDY_MODES.some(({ id }) => id === mode)
+    if (hasExplicitMode) setStudyMode(mode)
+
+    if (itemType === 'vocab' && Number.isInteger(idx) && idx >= 0 && idx < (video.vocab?.length || 0)) {
+      cancelPendingRestore()
+      setStudyMode('vocab')
+      setSelectedVocabIndex(idx)
+      setVocabDetail(video.vocab[idx])
+      return
+    }
+
+    if (itemType === 'sentence' && Number.isInteger(idx) && idx >= 0 && idx < transcript.length) {
+      if (!hasExplicitMode) {
+        setStudyMode((cur) => (cur === 'vocab' ? (lastSubtitleModeRef.current || 'dual') : cur))
+      }
+      setShowTranscript(true)
+      const targetTime = Number(transcript[idx]?.start) || 0
+      pendingRestoreRef.current = { videoId: String(video.id), index: idx, time: targetTime, explicit: true }
+      previousTimeRef.current = targetTime
+      setCurrentCueIndex(idx)
+      setCurrentTime(targetTime)
+      applyPendingSeek(mediaRef.current)
+      return
+    }
+
     const storedIdx = Number.parseInt(localStorage.getItem(PLAYER_STORAGE_KEYS.lastSentencePrefix + video.id) || '', 10)
     if (storedIdx > 0 && storedIdx < transcript.length) {
-      pendingRestoreRef.current = { videoId: String(video.id), index: storedIdx, time: transcript[storedIdx].start }
-      schedulePendingRestore(mediaRef.current)
-    } else pendingRestoreRef.current = null
-  }, [schedulePendingRestore, transcript, video])
-
-  useEffect(() => {
-    if (!video) return
-    const mode = searchParams.get('mode'), itemType = searchParams.get('type')
-    const idx = Number.parseInt(searchParams.get('index') || '', 10)
-    if (STUDY_MODES.some(({ id }) => id === mode)) setStudyMode(mode)
-    if (!Number.isInteger(idx) || idx < 0) return
-    if (itemType === 'sentence' && idx < transcript.length) setCurrentCueIndex(idx)
-    else if (itemType === 'vocab' && idx < (video.vocab?.length || 0)) { setStudyMode('vocab'); setSelectedVocabIndex(idx); setVocabDetail(video.vocab[idx]) }
-  }, [searchParams, transcript.length, video])
+      const targetTime = Number(transcript[storedIdx]?.start) || 0
+      pendingRestoreRef.current = { videoId: String(video.id), index: storedIdx, time: targetTime, explicit: false }
+      previousTimeRef.current = targetTime
+      setCurrentCueIndex(storedIdx)
+      setCurrentTime(targetTime)
+      applyPendingSeek(mediaRef.current)
+    } else {
+      pendingRestoreRef.current = null
+    }
+  }, [applyPendingSeek, cancelPendingRestore, searchParams, transcript, video])
 
   useEffect(() => {
     if (!video?.id) return undefined
@@ -426,12 +457,13 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const playMedia = useCallback((media) => {
     if (!media) return
     if (media.networkState === 0) media.load()
+    if (pendingRestoreRef.current && media.readyState >= 1) applyPendingSeek(media)
     media.play?.()?.catch((err) => {
       setIsPlaying(false)
       if (media.error) showActionMessage('视频资源加载失败')
       else if (err?.name !== 'AbortError') showActionMessage('视频暂时无法播放')
     })
-  }, [showActionMessage])
+  }, [applyPendingSeek, showActionMessage])
 
   const togglePlay = useCallback(() => { const m = mediaRef.current; if (m) { if (m.paused) playMedia(m); else m.pause() } }, [playMedia])
   const playCurrentCue = useCallback(() => seekToCue(currentCueIndex, true), [currentCueIndex, seekToCue])
@@ -716,6 +748,14 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const handleTimeUpdate = useCallback(() => {
     const m = mediaRef.current
     if (!m || !transcript.length) return
+    const pending = pendingRestoreRef.current
+    if (pending) {
+      if (Math.abs(m.currentTime - pending.time) > 0.35) {
+        if (m.readyState >= 1 && !m.seeking) applyPendingSeek(m)
+        return
+      }
+      pendingRestoreRef.current = null
+    }
     const time = m.currentTime, cue = transcript[currentCueIndex]
     const loopTarget = resolveLoopTarget({ currentTime: time, cue, singleLoop, abRange: abRangeRef.current })
     if (loopTarget !== null) {
@@ -729,11 +769,21 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     const nextIdx = findActiveCueIndex(transcript, time)
     if (nextIdx !== currentCueIndex) setCurrentCueIndex(nextIdx)
     previousTimeRef.current = time
-  }, [currentCueIndex, pauseAtEnd, singleLoop, transcript])
+  }, [applyPendingSeek, currentCueIndex, pauseAtEnd, singleLoop, transcript])
 
   const handleSeeked = useCallback((e) => {
-    if (pendingRestoreRef.current) pendingRestoreRef.current = null
-    const time = e.currentTarget.currentTime, idx = findActiveCueIndex(transcript, time)
+    const time = e.currentTarget.currentTime
+    const pending = pendingRestoreRef.current
+    if (pending) {
+      pendingRestoreRef.current = null
+      if (Math.abs(time - pending.time) < 0.35 && pending.index >= 0 && pending.index < transcript.length) {
+        previousTimeRef.current = time
+        setCurrentTime(time)
+        setCurrentCueIndex(pending.index)
+        return
+      }
+    }
+    const idx = findActiveCueIndex(transcript, time)
     previousTimeRef.current = time; setCurrentTime(time)
     if (idx >= 0) setCurrentCueIndex(idx)
   }, [transcript])
@@ -983,7 +1033,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       poster={video?.cover || ''}
                       playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
                       onClick={togglePlay}
-                      onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; schedulePendingRestore(e.currentTarget) }}
+                      onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; applyPendingSeek(e.currentTarget) }}
+                      onCanPlay={(e) => { if (pendingRestoreRef.current && !e.currentTarget.seeking) applyPendingSeek(e.currentTarget) }}
                       onTimeUpdate={handleTimeUpdate} onSeeked={handleSeeked}
                       onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
                       onEnded={() => {
@@ -1019,6 +1070,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       <div className="progress-bar" onClick={(e) => {
                         const r = e.currentTarget.getBoundingClientRect(), pct = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1)
                         if (mediaRef.current && duration) {
+                          cancelPendingRestore()
                           const target = pct * duration
                           const curAb = abRangeRef.current
                           if (curAb && (target < curAb[0] - 0.1 || target >= curAb[1] - 0.05)) clearAbLoop()

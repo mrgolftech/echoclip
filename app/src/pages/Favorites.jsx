@@ -15,10 +15,10 @@ function processData(favorites, vMap, tMap, vcbMap) {
       res.videos.push({ id: item.id, video_id: vid, episode: v?.episode, title: v?.title, cover: v?.cover, duration: v?.duration, author: v?.author, level: v?.level, category: v?.category, accent: v?.accent })
     } else if (item.item_type === 'sentence') {
       const sid = String(item.item_id || '').replace(/^\d+:?/, ''), tr = tMap[vid]?.[sid]
-      res.sentences.push({ id: item.id, itemId: item.item_id, video_id: vid, text: tr?.text || '', cn: tr?.cn || '', episode: v?.episode, videoTitle: v?.title })
+      res.sentences.push({ id: item.id, itemId: item.item_id, video_id: vid, text: tr?.text || '', cn: tr?.cn || '', subIndex: tr?._index, episode: v?.episode, videoTitle: v?.title })
     } else if (item.item_type === 'vocab') {
       const vcbId = String(item.item_id || '').replace(/^\d+:?/, ''), vb = vcbMap[vid]?.[vcbId]
-      res.vocab.push({ id: item.id, itemId: item.item_id, video_id: vid, word: vb?.word || vcbId.replace(/^v:/, ''), phonetic: vb?.ipa_us || vb?.ipa_uk || '', meaning: vb?.meaning || '', episode: v?.episode, videoTitle: v?.title })
+      res.vocab.push({ id: item.id, itemId: item.item_id, video_id: vid, word: vb?.word || vcbId.replace(/^v:/, ''), phonetic: vb?.ipa_us || vb?.ipa_uk || '', meaning: vb?.meaning || '', vocabIndex: vb?._index, episode: v?.episode, videoTitle: v?.title })
     }
   }
   return res
@@ -56,8 +56,8 @@ export default function Favorites() {
         for (const v of videos) {
           if (!v?.id) continue
           vMap[v.id] = v
-          if (v.transcript) tMap[v.id] = Object.fromEntries(v.transcript.map((s) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), s]))
-          if (v.vocab) vcbMap[v.id] = Object.fromEntries(v.vocab.map((vb) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), vb]))
+          if (v.transcript) tMap[v.id] = Object.fromEntries(v.transcript.map((s, idx) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), { ...s, _index: idx }]))
+          if (v.vocab) vcbMap[v.id] = Object.fromEntries(v.vocab.map((vb, idx) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), { ...vb, _index: idx }]))
         }
         if (!cancelled) setVideoMap({ v: vMap, t: tMap, vcb: vcbMap })
       } finally { if (!cancelled) setLoading(false) }
@@ -84,8 +84,10 @@ export default function Favorites() {
     try { await api.removeFavorite(id) } catch {}
   }
   const goStudy = (item, type) => {
+    const resolved = type === 'sentence' ? item.subIndex : item.vocabIndex
     const m = String(item.itemId ?? '').match(/^(\d+)/)
-    navigate('/episode/' + item.episode + '?mode=intensive&type=' + type + '&index=' + (m ? Number.parseInt(m[1], 10) : 0))
+    const idx = Number.isInteger(resolved) ? resolved : (m ? Number.parseInt(m[1], 10) : 0)
+    navigate('/episode/' + item.episode + '?mode=intensive&type=' + type + '&index=' + idx)
   }
   const closeNotebook = () => { if (!notebookBusy) { setNotebookTarget(null); setNotebookName(''); setNotebookMessage('') } }
   const openNotebook = async (item, itemType) => {

@@ -31,19 +31,19 @@ export default function Notebooks() {
         const v = unwrap(res, null)
         if (!v) return
         vMap[vid] = v
-        if (v.transcript) tMaps[vid] = Object.fromEntries(v.transcript.map((s) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), s]))
-        if (v.vocab) vcbMaps[vid] = Object.fromEntries(v.vocab.map((vb) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), vb]))
+        if (v.transcript) tMaps[vid] = Object.fromEntries(v.transcript.map((s, idx) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), { ...s, _index: idx }]))
+        if (v.vocab) vcbMaps[vid] = Object.fromEntries(v.vocab.map((vb, idx) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), { ...vb, _index: idx }]))
       })))
       const sentences = [], vocabs = []
       for (const i of items) {
         const v = vMap[i.video_id], itemId = String(i.item_id).replace(/^\d+:?/, '')
         if (i.item_type === 'sentence') {
           const sub = tMaps[i.video_id]?.[itemId]
-          if (sub?.text) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: sub.text, cn: sub.cn || '', episode: v?.episode || 0, title: v?.title || '' })
+          if (sub?.text) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: sub.text, cn: sub.cn || '', subIndex: sub._index, episode: v?.episode || 0, title: v?.title || '' })
         } else if (i.item_type === 'vocab' || i.item_type === 'word') {
           const vb = vcbMaps[i.video_id]?.[itemId]
           const word = vb?.word || itemId.replace(/^v:/, '')
-          if (word) vocabs.push({ notebookItemId: i.id, vocabId: i.item_id, videoId: i.video_id, word, meaning: vb?.meaning || '', phonetic: vb?.ipa_us || vb?.ipa_uk || '', episode: v?.episode || 0, title: v?.title || '' })
+          if (word) vocabs.push({ notebookItemId: i.id, vocabId: i.item_id, videoId: i.video_id, word, meaning: vb?.meaning || '', phonetic: vb?.ipa_us || vb?.ipa_uk || '', vocabIndex: vb?._index, episode: v?.episode || 0, title: v?.title || '' })
         }
       }
       setDetail({ notebook: { id: nbId, name: name || '' }, sentences, vocabs, totalSentenceCount: sentences.length, totalVocabCount: vocabs.length })
@@ -220,7 +220,7 @@ export default function Notebooks() {
                   <footer className="deck-item-footer">
                     <span className="deck-source-chip">EP {s.episode} · {s.title}</span>
                     <div className="deck-item-actions">
-                      <Link to={'/episode/' + s.episode} className="deck-study-link"><Icon name="play" size={12} />原视频</Link>
+                      <Link to={'/episode/' + s.episode + (Number.isInteger(s.subIndex) ? '?type=sentence&index=' + s.subIndex : '')} className="deck-study-link"><Icon name="play" size={12} />原视频</Link>
                       <button type="button" className="deck-remove-btn" aria-label="移出复习本" title="移出复习本" onClick={() => openModal('deleteItem', { type: 'sentence', id: s.notebookItemId })}><Icon name="trash2" size={14} /></button>
                     </div>
                   </footer>
@@ -239,7 +239,7 @@ export default function Notebooks() {
                   <footer className="deck-item-footer compact">
                     <span className="deck-source-chip">EP {v.episode}</span>
                     <div className="deck-item-actions">
-                      <Link to={'/episode/' + v.episode} className="deck-study-link">原课</Link>
+                      <Link to={'/episode/' + v.episode + (Number.isInteger(v.vocabIndex) ? '?type=vocab&index=' + v.vocabIndex : '')} className="deck-study-link">原课</Link>
                       <button type="button" className="deck-remove-btn" aria-label="移出复习本" title="移出复习本" onClick={() => openModal('deleteItem', { type: 'vocab', id: v.notebookItemId })}><Icon name="trash2" size={14} /></button>
                     </div>
                   </footer>

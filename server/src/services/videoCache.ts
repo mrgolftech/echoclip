@@ -13,8 +13,7 @@ interface VocabOccurrence { video_id: string; episode: number; title: string; co
 interface MetaEntry { dbId: number; ascIdx: number; summary: VideoResponse; }
 interface MetaCache {
   listDesc: MetaEntry[]; listAsc: MetaEntry[];
-  byEpisode: Map<number, MetaEntry>; byId: Map<string, MetaEntry>;
-  dbIdByKey: Map<string, number>;
+  byEpisode: Map<number, MetaEntry>; byDbId: Map<number, MetaEntry>; byOriginalId: Map<string, MetaEntry>;
   fullByDbId: Map<number, VideoResponse>;
   epJsonByEp: Map<number, string>;
   idJsonById: Map<string, string>;
@@ -82,8 +81,8 @@ function getMeta(): MetaCache {
   ) as Video[];
   const listDesc: MetaEntry[] = [];
   const byEpisode = new Map<number, MetaEntry>();
-  const byId = new Map<string, MetaEntry>();
-  const dbIdByKey = new Map<string, number>();
+  const byDbId = new Map<number, MetaEntry>();
+  const byOriginalId = new Map<string, MetaEntry>();
   const total = rows.length;
 
   for (let i = 0; i < total; i++) {
@@ -101,12 +100,11 @@ function getMeta(): MetaCache {
     const entry: MetaEntry = { dbId: Number(v.id), ascIdx: total - 1 - i, summary };
     listDesc.push(entry);
     byEpisode.set(v.episode, entry);
-    byId.set(String(v.id), entry);
-    dbIdByKey.set(String(v.id), entry.dbId);
-    if (v.original_id) { byId.set(v.original_id, entry); dbIdByKey.set(v.original_id, entry.dbId); }
+    byDbId.set(entry.dbId, entry);
+    if (v.original_id) byOriginalId.set(String(v.original_id), entry);
   }
   metaCache = {
-    listDesc, listAsc: [...listDesc].reverse(), byEpisode, byId, dbIdByKey,
+    listDesc, listAsc: [...listDesc].reverse(), byEpisode, byDbId, byOriginalId,
     fullByDbId: new Map(), epJsonByEp: new Map(), idJsonById: new Map(), listJsonCache: new Map(),
   };
   return metaCache;
@@ -122,8 +120,16 @@ function loadFull(m: MetaCache, entry: MetaEntry): VideoResponse {
   return full;
 }
 
+function lookupMetaByExternalId(m: MetaCache, rawId: string | number): MetaEntry | undefined {
+  const key = String(rawId);
+  const byOrig = m.byOriginalId.get(key);
+  if (byOrig) return byOrig;
+  if (/^\d+$/.test(key)) return m.byDbId.get(Number(key));
+  return undefined;
+}
+
 export const getDatabaseVideoId = (videoId: string | number): number | null =>
-  getMeta().dbIdByKey.get(String(videoId)) ?? null;
+  lookupMetaByExternalId(getMeta(), videoId)?.dbId ?? null;
 
 export const getTotalVideoCount = (): number => getMeta().listDesc.length;
 
@@ -186,7 +192,7 @@ export function getCachedVideoByEpisodeJson(episode: number): string | undefined
 
 export function getCachedVideoById(id: string): VideoResponse | undefined {
   const m = getMeta();
-  const entry = m.byId.get(String(id));
+  const entry = lookupMetaByExternalId(m, id);
   return entry ? loadFull(m, entry) : undefined;
 }
 
@@ -209,7 +215,7 @@ function getSearchIndex(): SearchEntry[] {
   const rows = queryAll('SELECT id, transcript FROM videos ORDER BY episode DESC') as { id: number; transcript?: string }[];
   searchIndex = [];
   for (const row of rows) {
-    const entry = m.byId.get(String(row.id));
+    const entry = m.byDbId.get(Number(row.id));
     if (!entry) continue;
     const tr = parseArr<TranscriptItem>(row.transcript);
     const subtitles: IndexedSubtitle[] = new Array(tr.length);
