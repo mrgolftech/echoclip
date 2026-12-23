@@ -108,6 +108,19 @@ export default function Settings({ user, onLogout }) {
         </div>
       </div>
 
+      {cur?.role === 'admin' && (
+        <div className="pref-section">
+          <span className="pref-section-label">系统管理</span>
+          <div className="pref-group">
+            <Link to="/settings/admin" className="pref-link-row">
+              <div className="pref-row-icon is-brand"><Icon name="slidersHorizontal" size={18} /></div>
+              <div className="pref-row-copy"><b>管理后台</b><span>配置 API 限流策略、签发注册码与切换媒体源</span></div>
+              <Icon name="chevronRight" size={18} className="pref-chevron" />
+            </Link>
+          </div>
+        </div>
+      )}
+
       <div className="pref-section">
         <span className="pref-section-label">学习与设备</span>
         <div className="pref-group">{WORKSPACE_LINKS.map((item) => (

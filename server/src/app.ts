@@ -9,7 +9,8 @@ import { config } from './config';
 import { initDatabase } from './db/connection';
 import { getMediaSourceMode } from './services/videoCache';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
-import { apiLimiter } from './middleware/rateLimit';
+import { apiLimiter, loadRateLimitConfigFromDb } from './middleware/rateLimit';
+import { loadSiteConfigFromDb } from './services/audit';
 import videosRouter from './routes/videos';
 import searchRouter from './routes/search';
 import authRouter from './routes/auth';
@@ -101,6 +102,8 @@ app.use(errorHandler);
 
 export async function startApp() {
   await initDatabase();
+  loadRateLimitConfigFromDb();
+  loadSiteConfigFromDb();
   return app;
 }
 export default app;

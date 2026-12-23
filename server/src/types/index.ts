@@ -2,7 +2,7 @@ import type { Request } from 'express';
 
 export interface User {
   id: number; phone: string; password: string; name?: string; nickname?: string;
-  email?: string; avatar?: string; is_active?: number; token_version?: number; created_at: string;
+  email?: string; avatar?: string; role?: string; is_active?: number; token_version?: number; created_at: string;
 }
 
 export interface Video {
@@ -35,6 +35,6 @@ export interface VideoResponse {
 }
 
 export interface AuthRequest extends Request {
-  user?: { id: number; phone: string; deviceId?: string; tokenVersion?: number };
+  user?: { id: number; phone: string; role?: string; deviceId?: string; tokenVersion?: number };
   deviceId?: string;
 }

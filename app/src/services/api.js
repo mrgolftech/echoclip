@@ -122,6 +122,20 @@ const api = {
   updateProfile: (payload) => request('/api/user/profile', json('PUT', payload), { invalidate: '/api/auth/me' }),
   updateEmail: (email) => request('/api/user/email', json('PUT', { email }), { invalidate: '/api/auth/me' }),
   submitFeedback: (payload) => request('/api/user/feedback', json('POST', payload)),
+  getAdminOverview: () => request('/api/admin/overview'),
+  getAdminUsers: (q = '') => request('/api/admin/users' + (q ? '?' + qs({ q }) : '')),
+  setAdminUserStatus: (id, active) => request('/api/admin/users/' + id + '/status', json('PATCH', { active })),
+  kickAdminUserDevices: (id) => request('/api/admin/users/' + id + '/kick-devices', json('POST', {})),
+  getAdminInvites: (params = {}) => request('/api/admin/invites?' + qs(params)),
+  voidAdminInvite: (code) => request('/api/admin/void-link', json('POST', { code })),
+  getAdminAuditLogs: (params = {}) => request('/api/admin/audit-logs?' + qs(params)),
+  pruneAdminAuditLogs: (days) => request('/api/admin/audit-logs/prune', json('POST', { days })),
+  getAdminRateLimit: () => request('/api/admin/rate-limit'),
+  updateAdminRateLimit: (payload) => request('/api/admin/rate-limit', json('PUT', payload)),
+  resetAdminRateLimit: () => request('/api/admin/rate-limit/reset', json('POST', {})),
+  updateAdminSiteConfig: (payload) => request('/api/admin/site-config', json('PUT', payload)),
+  setAdminMediaSource: (mode) => request('/api/admin/media-source', json('PUT', { mode })),
+  generateAdminCodes: (count) => request('/api/admin/generate-codes', json('POST', { count })),
 }
 
 export default api

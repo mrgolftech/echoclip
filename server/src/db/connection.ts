@@ -38,6 +38,11 @@ const SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, type TEXT, content TEXT NOT NULL, contact TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS activation_links (id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE NOT NULL, user_id INTEGER, phone TEXT, initial_password TEXT, used_at DATETIME, voided_at DATETIME, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY (user_id) REFERENCES users(id));
   CREATE TABLE IF NOT EXISTS dict_cache (cache_key TEXT PRIMARY KEY, term TEXT NOT NULL, video_id TEXT, subtitle_index INTEGER, payload TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'upstream', created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, phone TEXT, action TEXT NOT NULL, target TEXT, detail TEXT, ip TEXT, user_agent TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_dict_cache_term ON dict_cache(term);
   CREATE INDEX IF NOT EXISTS idx_videos_episode ON videos(episode);
   CREATE INDEX IF NOT EXISTS idx_videos_category ON videos(category);
@@ -60,6 +65,8 @@ const SCHEMA_SQL = `
 const MIGRATIONS: [string, string, string][] = [
   ['users', 'nickname', 'TEXT'], ['users', 'email', 'TEXT'], ['users', 'avatar', 'TEXT'],
   ['users', 'is_active', 'INTEGER NOT NULL DEFAULT 1'], ['users', 'token_version', 'INTEGER NOT NULL DEFAULT 0'],
+  ['users', 'role', "TEXT NOT NULL DEFAULT 'user'"],
+  ['users', 'last_active_at', 'DATETIME'], ['users', 'last_ip', 'TEXT'],
   ['user_progress', 'item_type', "TEXT DEFAULT 'video'"], ['user_progress', 'item_id', 'TEXT'],
   ['devices', 'device_id', 'TEXT'], ['notebooks', 'color', 'TEXT'], ['videos', 'original_title', 'TEXT'],
   ['videos', 'source_episode', 'INTEGER'],

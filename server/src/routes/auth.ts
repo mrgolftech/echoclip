@@ -5,6 +5,7 @@ import { authMiddleware, AuthRequest, invalidateAuthCache } from '../middleware/
 import { authLimiter } from '../middleware/rateLimit';
 import { User } from '../types';
 import { publicUser, registerDevice, signToken } from '../services/authTokens';
+import { getClientIp, getSiteConfig, recordAuditLog } from '../services/audit';
 import { findInviteRecord } from './activation';
 
 const router = Router();
@@ -13,16 +14,28 @@ router.post('/login', authLimiter, (req: Request, res: Response, next) => {
   const { phone, password, deviceId, deviceName } = req.body;
   if (!phone || !password) return res.status(400).json({ success: false, message: '手机号和密码不能为空' });
   const user = queryOne('SELECT * FROM users WHERE phone = ?', [phone]) as User | undefined;
-  if (!user) return res.status(401).json({ success: false, message: '手机号或密码错误' });
-  if (user.is_active === 0) return res.status(403).json({ success: false, message: '账号已停用' });
+  if (!user) {
+    recordAuditLog({ req, phone: String(phone), action: 'auth.login_failed', detail: 'user_not_found' });
+    return res.status(401).json({ success: false, message: '手机号或密码错误' });
+  }
+  if (user.is_active === 0) {
+    recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.login_failed', detail: 'account_disabled' });
+    return res.status(403).json({ success: false, message: '账号已停用' });
+  }
   void bcrypt.compare(password, user.password).then((ok) => {
-    if (!ok) return res.status(401).json({ success: false, message: '手机号或密码错误' });
+    if (!ok) {
+      recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.login_failed', detail: 'wrong_password' });
+      return res.status(401).json({ success: false, message: '手机号或密码错误' });
+    }
     registerDevice(user.id, deviceId, deviceName);
+    run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [getClientIp(req), user.id]);
+    recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.login', detail: { deviceName: deviceName || 'Unknown' } });
     res.json({ success: true, data: { token: signToken(user, deviceId), user: publicUser(user) } });
   }).catch(next);
 });
 
 router.post('/register', authLimiter, (req: Request, res: Response, next) => {
+  if (!getSiteConfig().allowRegistration) return res.status(403).json({ success: false, message: '站点已暂停新用户注册' });
   const rawCode = req.body?.code ?? req.body?.inviteCode ?? req.body?.token;
   const phone = String(req.body?.phone || '').trim();
   const password = String(req.body?.password || '');
@@ -49,12 +62,14 @@ router.post('/register', authLimiter, (req: Request, res: Response, next) => {
     run("UPDATE activation_links SET user_id = ?, phone = ?, used_at = datetime('now'), initial_password = NULL WHERE id = ?", [userId, phone, invite.id]);
     const user = queryOne('SELECT * FROM users WHERE id = ?', [userId]);
     registerDevice(userId, deviceId, deviceName);
+    run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [getClientIp(req), userId]);
+    recordAuditLog({ req, userId, phone, action: 'auth.register', target: invite.token });
     res.json({ success: true, data: { token: signToken(user, deviceId), user: publicUser(user) } });
   }).catch(next);
 });
 
 router.get('/me', authMiddleware, (req: AuthRequest, res: Response) => {
-  const user = queryOne('SELECT id, phone, name, nickname, email, avatar, created_at FROM users WHERE id = ?', [req.user!.id]);
+  const user = queryOne('SELECT id, phone, name, nickname, email, avatar, role, created_at FROM users WHERE id = ?', [req.user!.id]);
   if (!user) return res.status(404).json({ success: false, message: '用户不存在' });
   res.json({ success: true, data: publicUser(user) });
 });
@@ -69,6 +84,7 @@ router.post('/change-password', authMiddleware, (req: AuthRequest, res: Response
     return bcrypt.hash(newPassword, 10).then((hashed) => {
       run('UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?', [hashed, req.user!.id]);
       invalidateAuthCache(req.user!.id);
+      recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.change_password' });
       res.json({ success: true, message: '密码修改成功' });
     });
   }).catch(next);
@@ -91,6 +107,7 @@ router.post('/reset-by-link', (req: Request, res: Response, next) => {
     run('UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?', [hashed, link.user_id]);
     run('DELETE FROM devices WHERE user_id = ?', [link.user_id]);
     invalidateAuthCache(link.user_id);
+    recordAuditLog({ req, userId: link.user_id, phone: link.phone, action: 'auth.reset_password', target: link.token });
     res.json({ success: true, phone: link.phone, message: '密码重置成功' });
   }).catch(next);
 });

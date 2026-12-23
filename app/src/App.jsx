@@ -20,6 +20,7 @@ const NotebookDetail = lazy(() => import('./pages/NotebookDetail'))
 const ReviewStats = lazy(() => import('./pages/ReviewStats'))
 const Settings = lazy(() => import('./pages/Settings'))
 const SettingsDetail = lazy(() => import('./pages/SettingsDetail'))
+const AdminPanel = lazy(() => import('./pages/AdminPanel'))
 
 const readStoredUser = () => { try { return JSON.parse(localStorage.getItem(AUTH_USER_KEY) || 'null') } catch { return null } }
 const Fallback = <div className="page-loading">加载中…</div>
@@ -40,6 +41,7 @@ function ProtectedLayout({ user, onLogout, onUserUpdate }) {
         <Route path="/notebooks/:notebookId/review" element={<NotebookDetail />} />
         <Route path="/review-stats" element={<ReviewStats />} />
         <Route path="/settings" element={<Settings user={user} onLogout={onLogout} />} />
+        <Route path="/settings/admin" element={<AdminPanel user={user} />} />
         <Route path="/settings/:section" element={<SettingsDetail user={user} onUserUpdate={onUserUpdate} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes></Suspense></main>
