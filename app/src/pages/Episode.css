@@ -118,7 +118,9 @@
 .time-text { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 40px; }
 .progress-bar { position: relative; flex: 1; height: 14px; display: flex; align-items: center; cursor: pointer; }
 .progress-bar::before { content: ''; position: absolute; left: 0; right: 0; height: 4px; background: rgba(255,255,255,.3); border-radius: 2px; }
-.progress-fill { position: relative; height: 4px; background: var(--accent); border-radius: 2px; transition: width .1s linear; }
+.progress-ab-range { position: absolute; top: 50%; transform: translateY(-50%); height: 6px; background: rgba(251, 191, 36, .75); border-radius: 3px; pointer-events: none; z-index: 1; }
+.progress-ab-marker { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 4px; height: 10px; background: #fbbf24; border-radius: 2px; pointer-events: none; z-index: 2; }
+.progress-fill { position: relative; z-index: 2; height: 4px; background: var(--accent); border-radius: 2px; transition: width .1s linear; }
 .progress-thumb { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .episode-transcript { flex: 1; display: flex; flex-direction: column; background: #fff; border-top: 1px solid #e2e8f0; overflow: hidden; min-height: 0; }
 .transcript-panel-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid #f1f5f9; background: #fff; }
