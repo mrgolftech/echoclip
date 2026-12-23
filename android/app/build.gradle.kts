@@ -11,10 +11,10 @@ val appUrlProp = (project.findProperty("appUrl") as String?)?.trim()
 
 val appVersionNameProp = (project.findProperty("appVersionName") as String?)?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "0.6.2"
+    ?: "0.6.4"
 
 val appVersionCodeProp = (project.findProperty("appVersionCode") as String?)?.toIntOrNull()
-    ?: 602
+    ?: 604
 
 android {
     namespace = "xyz.echoclip.app"
