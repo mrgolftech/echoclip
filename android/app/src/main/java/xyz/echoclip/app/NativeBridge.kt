@@ -8,6 +8,7 @@ import java.util.Locale
 
 class NativeBridge(
     context: Context,
+    private val offlineManager: OfflineMediaManager,
     private val onThemeChanged: (Boolean) -> Unit,
     private val onReloadRequested: () -> Unit,
 ) : TextToSpeech.OnInitListener {
@@ -51,6 +52,27 @@ class NativeBridge(
     fun reloadApp() {
         onReloadRequested()
     }
+
+    @JavascriptInterface
+    fun getOfflineCapabilities(): String = "{\"supported\":true,\"version\":1}"
+
+    @JavascriptInterface
+    fun getOfflineStatus(episode: Int): String = offlineManager.getEpisodeStatus(episode).toString()
+
+    @JavascriptInterface
+    fun listOfflineCache(): String = offlineManager.listAll().toString()
+
+    @JavascriptInterface
+    fun downloadEpisode(payloadJson: String): String = offlineManager.startDownload(payloadJson).toString()
+
+    @JavascriptInterface
+    fun cancelDownload(episode: Int): Boolean = offlineManager.cancelDownload(episode)
+
+    @JavascriptInterface
+    fun deleteOfflineEpisode(episode: Int): Boolean = offlineManager.deleteEpisode(episode)
+
+    @JavascriptInterface
+    fun clearOfflineCache(): Boolean = offlineManager.clearAll()
 
     fun shutdown() {
         try {

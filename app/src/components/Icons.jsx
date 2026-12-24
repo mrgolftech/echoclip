@@ -1,6 +1,6 @@
 import {
   ArrowLeft, BarChart3, Book, Bookmark, BookOpen, Check, ChevronDown, ChevronRight, ChevronUp,
-  Clock, Eye, EyeOff, Flame, Gift, Headphones, Heart, Home, Info, Lock, LogOut, Menu,
+  Clock, Download, Eye, EyeOff, Flame, Gift, HardDrive, Headphones, Heart, Home, Info, Lock, LogOut, Menu,
   MessageSquare, Mic, Monitor, Moon, MoreHorizontal, Phone, Play, Plus, Repeat, Search, Send,
   Settings, SkipBack, SkipForward, SlidersHorizontal, Smartphone, Sparkles, SquarePen, Star,
   Sun, Trash, Trash2, User, Volume2, X,
@@ -15,7 +15,7 @@ const ICON_MAP = {
   chevronUp: ChevronUp, chevronDown: ChevronDown, monitor: Monitor, sun: Sun, moon: Moon,
   barChart: BarChart3, send: Send, gift: Gift, logOut: LogOut, info: Info, smartPhone: Smartphone,
   menu: Menu, x: X, sparkles: Sparkles, headphones: Headphones, flame: Flame, phone: Phone,
-  lock: Lock, star: Star, squarePen: SquarePen, mic: Mic,
+  lock: Lock, star: Star, squarePen: SquarePen, mic: Mic, download: Download, hardDrive: HardDrive,
 }
 
 export function Icon({ name, size = 20, strokeWidth = 1.9, className = '', fill = 'none' }) {

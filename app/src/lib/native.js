@@ -42,3 +42,93 @@ export function initNativeShell() {
     return false
   }
 }
+
+const offlineListeners = new Set()
+
+function ensureOfflineHook() {
+  if (typeof window === 'undefined') return
+  if (!window.__echoclipOfflineEvent) {
+    window.__echoclipOfflineEvent = (evt) => {
+      if (!evt || typeof evt !== 'object') return
+      offlineListeners.forEach((fn) => {
+        try { fn(evt) } catch {}
+      })
+    }
+  }
+}
+
+function parseJsonSafe(raw, fallback) {
+  if (!raw) return fallback
+  try { return JSON.parse(raw) } catch { return fallback }
+}
+
+export function supportsOfflineCache() {
+  if (typeof window === 'undefined') return false
+  try {
+    if (typeof window.EchoClipNative?.getOfflineCapabilities !== 'function') return false
+    const cap = parseJsonSafe(window.EchoClipNative.getOfflineCapabilities(), null)
+    return Boolean(cap?.supported)
+  } catch {
+    return false
+  }
+}
+
+export function getOfflineEpisodeStatus(episode) {
+  if (!supportsOfflineCache()) return { episode, status: 'none', progress: 0 }
+  try {
+    return parseJsonSafe(window.EchoClipNative.getOfflineStatus(Number(episode)), { episode, status: 'none', progress: 0 })
+  } catch {
+    return { episode, status: 'none', progress: 0 }
+  }
+}
+
+export function listOfflineCache() {
+  if (!supportsOfflineCache()) return { totalBytes: 0, cachedCount: 0, items: [] }
+  try {
+    return parseJsonSafe(window.EchoClipNative.listOfflineCache(), { totalBytes: 0, cachedCount: 0, items: [] })
+  } catch {
+    return { totalBytes: 0, cachedCount: 0, items: [] }
+  }
+}
+
+export function startOfflineDownload({ episode, title, cover, videoUrl }) {
+  if (!supportsOfflineCache()) return { status: 'error', message: '当前环境不支持离线缓存' }
+  ensureOfflineHook()
+  try {
+    const payload = JSON.stringify({ episode: Number(episode), title: title || '', cover: cover || '', videoUrl: videoUrl || '' })
+    return parseJsonSafe(window.EchoClipNative.downloadEpisode(payload), { status: 'error', message: '启动下载失败' })
+  } catch {
+    return { status: 'error', message: '启动下载失败' }
+  }
+}
+
+export function cancelOfflineDownload(episode) {
+  if (!supportsOfflineCache()) return false
+  try { return Boolean(window.EchoClipNative.cancelDownload(Number(episode))) } catch { return false }
+}
+
+export function deleteOfflineEpisode(episode) {
+  if (!supportsOfflineCache()) return false
+  try { return Boolean(window.EchoClipNative.deleteOfflineEpisode(Number(episode))) } catch { return false }
+}
+
+export function clearOfflineCache() {
+  if (!supportsOfflineCache()) return false
+  try { return Boolean(window.EchoClipNative.clearOfflineCache()) } catch { return false }
+}
+
+export function subscribeOfflineEvents(listener) {
+  if (typeof listener !== 'function') return () => {}
+  ensureOfflineHook()
+  offlineListeners.add(listener)
+  return () => { offlineListeners.delete(listener) }
+}
+
+export function formatBytes(bytes) {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n <= 0) return '0 B'
+  if (n < 1024) return `${Math.round(n)} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}

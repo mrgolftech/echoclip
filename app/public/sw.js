@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
 
   const url = new URL(request.url)
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname.startsWith('/api-proxy/')) return
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/') || url.pathname.startsWith('/api-proxy/') || url.pathname.startsWith('/__echoclip_offline__/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(

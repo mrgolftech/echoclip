@@ -23,6 +23,15 @@ import {
 import { recordingStore } from '../lib/recording-store.js'
 import { applyTheme, getStoredTheme, subscribeThemeChange } from '../lib/theme.js'
 import { playWordAudio as playDictAudio, unwrap } from '../lib/media-utils.js'
+import {
+  cancelOfflineDownload,
+  deleteOfflineEpisode,
+  formatBytes,
+  getOfflineEpisodeStatus,
+  startOfflineDownload,
+  subscribeOfflineEvents,
+  supportsOfflineCache,
+} from '../lib/native.js'
 import DictCardModal from '../components/DictCardModal'
 import './Episode.css'
 
@@ -149,8 +158,13 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [showDictationChinese, setShowDictationChinese] = useState(false)
   const [themeMode, setThemeMode] = useState(getStoredTheme)
   const [mobilePlayerSize, setMobilePlayerSize] = useState({ width: null, height: null })
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const offlineSupported = useMemo(() => supportsOfflineCache(), [])
+  const [offlineStatus, setOfflineStatus] = useState({ status: 'none', progress: 0 })
+  const [preferLocalMediaUrl, setPreferLocalMediaUrl] = useState('')
 
   const mediaRef = useRef(null)
+  const hideControlsTimerRef = useRef(null)
   const wordAudioRef = useRef(null)
   const playerContainerRef = useRef(null)
   const transcriptItemRefs = useRef(new Map())
@@ -465,7 +479,101 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     })
   }, [applyPendingSeek, showActionMessage])
 
+  useEffect(() => {
+    if (!offlineSupported || demoMode || !video?.episode) {
+      setOfflineStatus({ status: 'none', progress: 0 })
+      setPreferLocalMediaUrl('')
+      return undefined
+    }
+    const ep = Number(video.episode)
+    const cur = getOfflineEpisodeStatus(ep)
+    setOfflineStatus(cur)
+    const matched = cur.status === 'cached' && cur.localUrl && (!cur.videoUrl || cur.videoUrl === video.video_url)
+    setPreferLocalMediaUrl(matched ? cur.localUrl : '')
+    return subscribeOfflineEvents((evt) => {
+      if (evt.status === 'cleared') {
+        setOfflineStatus({ episode: ep, status: 'none', progress: 0 })
+        setPreferLocalMediaUrl('')
+        return
+      }
+      if (Number(evt.episode) !== ep) return
+      setOfflineStatus(evt)
+      if (evt.status === 'cached' && evt.localUrl) {
+        showActionMessage(`第 ${ep} 期已缓存（${formatBytes(evt.sizeBytes)}）`)
+        if (mediaRef.current?.paused && (mediaRef.current.currentTime || 0) < 0.5) {
+          setPreferLocalMediaUrl(evt.localUrl)
+        }
+      } else if (evt.status === 'error') {
+        showActionMessage(evt.message || '离线缓存失败，请重试')
+      } else if (evt.status === 'none') {
+        setPreferLocalMediaUrl('')
+      }
+    })
+  }, [demoMode, offlineSupported, showActionMessage, video?.episode, video?.video_url])
+
+  const handleOfflineCacheAction = useCallback(() => {
+    if (!offlineSupported || demoMode || !video?.episode) return
+    const ep = Number(video.episode)
+    if (offlineStatus.status === 'downloading') {
+      cancelOfflineDownload(ep)
+      showActionMessage('已取消缓存')
+      return
+    }
+    if (offlineStatus.status === 'cached') {
+      setShowSettings(true)
+      return
+    }
+    const videoUrl = playableMediaUrlOf(video)
+    if (!videoUrl) return showActionMessage('暂无可缓存的视频地址')
+    const started = startOfflineDownload({ episode: ep, title: video.title || '', cover: video.cover || '', videoUrl })
+    setOfflineStatus(started)
+    if (started.status === 'downloading') showActionMessage('开始缓存本集视频…')
+    else if (started.status === 'error') showActionMessage(started.message || '启动缓存失败')
+  }, [demoMode, offlineStatus.status, offlineSupported, showActionMessage, video])
+
+  const handleDeleteOfflineCache = useCallback(() => {
+    if (!offlineSupported || !video?.episode) return
+    deleteOfflineEpisode(Number(video.episode))
+    setOfflineStatus({ episode: Number(video.episode), status: 'none', progress: 0 })
+    setPreferLocalMediaUrl('')
+    showActionMessage('已删除本集本地缓存')
+  }, [offlineSupported, showActionMessage, video?.episode])
+
+  const clearHideControlsTimer = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current)
+      hideControlsTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleHideControls = useCallback((delayMs = 3000) => {
+    clearHideControlsTimer()
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      hideControlsTimerRef.current = null
+      setControlsVisible(false)
+    }, delayMs)
+  }, [clearHideControlsTimer])
+
+  const revealControls = useCallback((autoHide = true, delayMs = 3000) => {
+    setControlsVisible(true)
+    if (autoHide && isPlaying) scheduleHideControls(delayMs)
+    else clearHideControlsTimer()
+  }, [clearHideControlsTimer, isPlaying, scheduleHideControls])
+
+  useEffect(() => {
+    if (isPlaying) scheduleHideControls(3000)
+    else { clearHideControlsTimer(); setControlsVisible(true) }
+    return clearHideControlsTimer
+  }, [clearHideControlsTimer, isPlaying, scheduleHideControls])
+
   const togglePlay = useCallback(() => { const m = mediaRef.current; if (m) { if (m.paused) playMedia(m); else m.pause() } }, [playMedia])
+  const handleVideoSurfaceClick = useCallback(() => {
+    if (isPlaying && !controlsVisible) {
+      revealControls(true, 3000)
+      return
+    }
+    togglePlay()
+  }, [controlsVisible, isPlaying, revealControls, togglePlay])
   const playCurrentCue = useCallback(() => seekToCue(currentCueIndex, true), [currentCueIndex, seekToCue])
 
   const downloadSubtitles = useCallback((format = 'dual') => {
@@ -1027,16 +1135,25 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
             <div className="episode-player-padding">
               <div className="player-fs-container" ref={playerContainerRef}>
                 <div className="player-fs-inner">
-                  <div className="video-aspect">
+                  <div
+                    className={`video-aspect${isPlaying && !controlsVisible ? ' controls-hidden' : ''}`}
+                    onMouseMove={() => {
+                      if (isPlaying && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) revealControls(true, 3000)
+                    }}
+                    onMouseLeave={() => {
+                      if (isPlaying && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) scheduleHideControls(800)
+                    }}
+                  >
                     <video
-                      ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={playableMediaUrlOf(video)}
+                      ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={preferLocalMediaUrl || playableMediaUrlOf(video)}
                       poster={video?.cover || ''}
                       playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
-                      onClick={togglePlay}
+                      onClick={handleVideoSurfaceClick}
                       onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; applyPendingSeek(e.currentTarget) }}
                       onCanPlay={(e) => { if (pendingRestoreRef.current && !e.currentTarget.seeking) applyPendingSeek(e.currentTarget) }}
                       onTimeUpdate={handleTimeUpdate} onSeeked={handleSeeked}
                       onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
+                      onError={() => { if (preferLocalMediaUrl) setPreferLocalMediaUrl('') }}
                       onEnded={() => {
                         setIsPlaying(false)
                         if (!demoMode && video?.id && !isVideoStudied) {
@@ -1047,7 +1164,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                         if (!demoMode && autoNext && video.nextVideo) navigate(`/episode/${video.nextVideo.episode}`)
                       }}
                     />
-                    <div className="video-top-overlay">
+                    <div className="video-top-overlay" onClickCapture={() => { if (isPlaying) revealControls(true, 3000) }}>
                       <div className="video-overlay-left">
                         {demoMode
                           ? <button type="button" className="video-overlay-button" title="首页" aria-label="首页" onClick={() => showActionMessage('当前为试用课程')}><Icon name="home" size={16} /></button>
@@ -1059,13 +1176,26 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                         {badgeVocab.map((item, idx) => <span key={item.id || idx} className="badge-vocab-item"><strong>{item.word}</strong><span>{item.meaning || item.definition || item.translation || item.type}</span></span>)}
                       </div>
                       <div className="video-overlay-right">
+                        {offlineSupported && !demoMode && (
+                          <button
+                            type="button"
+                            className={`video-overlay-button ${offlineStatus.status === 'cached' ? 'cached-active' : offlineStatus.status === 'downloading' ? 'caching-active' : ''}`}
+                            title={offlineStatus.status === 'cached' ? '已离线缓存（点击管理）' : offlineStatus.status === 'downloading' ? `缓存中 ${offlineStatus.progress || 0}%（点击取消）` : '缓存本集视频'}
+                            aria-label={offlineStatus.status === 'cached' ? '已离线缓存' : offlineStatus.status === 'downloading' ? '取消离线缓存' : '缓存本集视频'}
+                            onClick={handleOfflineCacheAction}
+                          >
+                            {offlineStatus.status === 'downloading'
+                              ? <span className="video-overlay-progress">{offlineStatus.progress || 0}%</span>
+                              : <Icon name={offlineStatus.status === 'cached' ? 'hardDrive' : 'download'} size={16} />}
+                          </button>
+                        )}
                         <button type="button" className={`video-overlay-button ${isVideoFavorite ? 'favorite-active' : ''}`} title={isVideoFavorite ? '取消收藏' : '收藏'} aria-label={isVideoFavorite ? '取消收藏' : '收藏'} onClick={toggleVideoFavorite}><Icon name="star" size={16} /></button>
                         <button type="button" disabled={videoProgressPending} aria-busy={videoProgressPending} className={`video-overlay-button ${isVideoStudied ? 'studied-active' : ''}`} title={isVideoStudied ? '标记未学' : '标记已学'} aria-label={isVideoStudied ? '标记未学' : '标记已学'} onClick={toggleVideoStudied}><SvgIcon path={SVG_PATHS.checkCircle} size={16} /></button>
                         <button type="button" className="video-overlay-button mobile-more-button" title="更多" aria-label="更多" onClick={() => setShowSettings(true)}><Icon name="moreHorizontal" size={16} /></button>
                         <button type="button" className="video-overlay-button desktop-video-settings" title="设置" aria-label="设置" onClick={() => setShowSettings(true)}><Icon name="moreHorizontal" size={16} /></button>
                       </div>
                     </div>
-                    <div className="custom-controls">
+                    <div className="custom-controls" onClickCapture={() => { if (isPlaying) revealControls(true, 3000) }}>
                       <span className="time-text">{formatPlaybackTime(currentTime)}</span>
                       <div className="progress-bar" onClick={(e) => {
                         const r = e.currentTarget.getBoundingClientRect(), pct = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1)
@@ -1239,6 +1369,27 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                 <div className="setting-btn-row">{[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([id, lbl]) => <button key={id} type="button" className={themeMode === id ? 'active' : ''} onClick={() => applyTheme(id)}>{lbl}</button>)}</div>
               </div>
               <div className="setting-row"><span>下载字幕</span><button type="button" className="setting-download-btn" onClick={() => setShowDownloadOptions(true)}>下载</button></div>
+              {offlineSupported && !demoMode && (
+                <div className="setting-row setting-row-description">
+                  <div>
+                    <span>离线视频缓存</span>
+                    <small>
+                      {offlineStatus.status === 'cached'
+                        ? `已缓存至本地（${formatBytes(offlineStatus.sizeBytes)}）`
+                        : offlineStatus.status === 'downloading'
+                          ? `正在缓存 ${offlineStatus.progress || 0}%`
+                          : '缓存后弱网可零流量秒开本集'}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="setting-download-btn"
+                    onClick={offlineStatus.status === 'cached' ? handleDeleteOfflineCache : handleOfflineCacheAction}
+                  >
+                    {offlineStatus.status === 'cached' ? '删除缓存' : offlineStatus.status === 'downloading' ? '取消' : '缓存本集'}
+                  </button>
+                </div>
+              )}
               {(video.author || sourceUrl) && (
                 <div className="setting-info-section">
                   <span className="setting-label">视频信息</span>

@@ -19,6 +19,7 @@ import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -39,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var bridge: NativeBridge
+    private lateinit var offlineManager: OfflineMediaManager
 
     private var firstPaintDone = false
     private var launchElapsedMs = 0L
@@ -141,8 +143,21 @@ class MainActivity : AppCompatActivity() {
             setAcceptThirdPartyCookies(wv, true)
         }
 
+        offlineManager = OfflineMediaManager(
+            context = this,
+            appUrl = BuildConfig.APP_URL,
+            onEvent = { payloadJson ->
+                runOnUiThread {
+                    if (::webView.isInitialized) {
+                        val js = "window.__echoclipOfflineEvent && window.__echoclipOfflineEvent($payloadJson);"
+                        webView.evaluateJavascript(js, null)
+                    }
+                }
+            },
+        )
         bridge = NativeBridge(
             context = this,
+            offlineManager = offlineManager,
             onThemeChanged = { isDark -> runOnUiThread { applySystemBars(isDark) } },
             onReloadRequested = {
                 runOnUiThread {
@@ -157,6 +172,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createWebViewClient() = object : WebViewClient() {
+        override fun shouldInterceptRequest(
+            view: WebView,
+            request: WebResourceRequest,
+        ): WebResourceResponse? {
+            offlineManager.intercept(request)?.let { return it }
+            return super.shouldInterceptRequest(view, request)
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url ?: return false
             val scheme = uri.scheme?.lowercase() ?: return false
@@ -303,6 +326,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         exitFullScreen()
+        if (::offlineManager.isInitialized) offlineManager.shutdown()
         if (::bridge.isInitialized) bridge.shutdown()
         if (::webView.isInitialized) {
             rootContainer.removeView(webView)

@@ -66,3 +66,16 @@
 .toast-success { background: #dcfce7; color: #16a34a; border: 1px solid #bbf7d0; }
 .toast-error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
 @keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(-10px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+
+.offline-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border-color); }
+.offline-summary b { display: block; font-size: 15px; color: var(--text-primary); }
+.offline-summary span { font-size: 12.5px; color: var(--text-muted); }
+.offline-clear-btn { padding: 7px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-elevated); color: var(--danger); font-size: 13px; font-weight: 500; cursor: pointer; flex-shrink: 0; }
+.offline-clear-btn:hover { background: var(--danger-bg); border-color: transparent; }
+.offline-row { display: flex; align-items: center; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--border-color); }
+.offline-row:last-of-type { border-bottom: none; padding-bottom: 0; }
+.offline-row-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+.offline-ep-badge { flex-shrink: 0; padding: 4px 8px; border-radius: 8px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.offline-row-info { min-width: 0; }
+.offline-row-info b { display: block; font-size: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offline-row-info span { font-size: 12.5px; color: var(--text-muted); }

@@ -5,6 +5,7 @@ import { Icon } from '../components/Icons'
 import { BRAND } from '../config/brand.js'
 import { applyTheme, getStoredTheme, subscribeThemeChange } from '../lib/theme.js'
 import { getPwaState, promptPwaInstall, subscribePwaState } from '../lib/pwa.js'
+import { formatBytes, listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
 import './Settings.css'
 
 const WORKSPACE_LINKS = [
@@ -26,9 +27,16 @@ export default function Settings({ user, onLogout }) {
   const [pwa, setPwa] = useState(getPwaState)
   const [pwaGuideOpen, setPwaGuideOpen] = useState(false)
   const [pwaInstalling, setPwaInstalling] = useState(false)
+  const offlineSupported = supportsOfflineCache()
+  const [offlineSummary, setOfflineSummary] = useState(() => (offlineSupported ? listOfflineCache() : null))
 
   useEffect(() => subscribeThemeChange(({ mode }) => setTheme(mode)), [])
   useEffect(() => subscribePwaState(setPwa), [])
+  useEffect(() => {
+    if (!offlineSupported) return undefined
+    setOfflineSummary(listOfflineCache())
+    return subscribeOfflineEvents(() => setOfflineSummary(listOfflineCache()))
+  }, [offlineSupported])
   useEffect(() => {
     let active = true
     api.getMe().then((r) => { const cur = r?.data ?? r; if (active && cur) setProfileUser(cur) }).catch(() => {})
@@ -123,7 +131,18 @@ export default function Settings({ user, onLogout }) {
 
       <div className="pref-section">
         <span className="pref-section-label">学习与设备</span>
-        <div className="pref-group">{WORKSPACE_LINKS.map((item) => (
+        <div className="pref-group">
+          {offlineSupported && (
+            <Link to="/settings/offline" className="pref-link-row">
+              <div className="pref-row-icon is-brand"><Icon name="hardDrive" size={18} /></div>
+              <div className="pref-row-copy">
+                <b>离线缓存管理</b>
+                <span>{offlineSummary?.cachedCount > 0 ? `已缓存 ${offlineSummary.cachedCount} 集 · 共 ${formatBytes(offlineSummary.totalBytes)}` : '管理本地缓存视频，弱网零流量秒开'}</span>
+              </div>
+              <Icon name="chevronRight" size={18} className="pref-chevron" />
+            </Link>
+          )}
+          {WORKSPACE_LINKS.map((item) => (
           <Link key={item.to} to={item.to} className="pref-link-row">
             <div className="pref-row-icon"><Icon name={item.icon} size={18} /></div>
             <div className="pref-row-copy"><b>{item.title}</b><span>{item.sub}</span></div>
