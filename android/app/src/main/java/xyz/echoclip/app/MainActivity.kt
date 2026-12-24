@@ -6,11 +6,13 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +30,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
@@ -38,12 +41,16 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var rootContainer: FrameLayout
+    private lateinit var webContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var bridge: NativeBridge
     private lateinit var offlineManager: OfflineMediaManager
+    private var splashOverlay: SplashOverlayView? = null
 
-    private var firstPaintDone = false
-    private var launchElapsedMs = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val splashTimeoutRunnable = Runnable { dismissSplash(immediate = false) }
+
+    private var currentIsDark = false
     private var lastBackPressMs = 0L
     private var lastLoadedUrl = BuildConfig.APP_URL
     private var customView: View? = null
@@ -66,53 +73,91 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
-        launchElapsedMs = SystemClock.elapsedRealtime()
-        splash.setKeepOnScreenCondition {
-            !firstPaintDone && (SystemClock.elapsedRealtime() - launchElapsedMs) < 2200L
+        // Hand off immediately from the static OS splash to our branded animated SplashOverlayView
+        splash.setKeepOnScreenCondition { false }
+        splash.setOnExitAnimationListener { provider ->
+            provider.remove()
         }
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val sysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        applySystemBars(sysDark)
+        currentIsDark = ThemePrefs.resolveIsDark(this)
 
         rootContainer = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setBackgroundColor(if (sysDark) Color.parseColor("#0F0F0F") else Color.WHITE)
+            setBackgroundColor(if (currentIsDark) Color.parseColor("#0F0F0F") else Color.WHITE)
         }
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+
+        webContainer = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            splashOverlay?.updateBottomInset(bars.bottom)
             if (customView != null) {
-                v.setPadding(0, 0, 0, 0)
+                webContainer.setPadding(0, 0, 0, 0)
             } else {
                 val safe = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars()
                         or WindowInsetsCompat.Type.displayCutout()
                         or WindowInsetsCompat.Type.ime()
                 )
-                v.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                webContainer.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             }
             insets
         }
+
         webView = createWebView()
-        rootContainer.addView(
+        webContainer.addView(
             webView,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        rootContainer.addView(webContainer)
+
+        val overlay = SplashOverlayView(this, currentIsDark)
+        splashOverlay = overlay
+        rootContainer.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        applySystemBars(currentIsDark)
         setContentView(rootContainer)
         ViewCompat.requestApplyInsets(rootContainer)
         setupBackHandler()
+
+        // Safety cap so splash never hangs indefinitely on slow networks
+        mainHandler.postDelayed(splashTimeoutRunnable, 2800L)
         webView.loadUrl(BuildConfig.APP_URL)
+    }
+
+    private fun dismissSplash(immediate: Boolean) {
+        mainHandler.removeCallbacks(splashTimeoutRunnable)
+        val overlay = splashOverlay ?: return
+        overlay.dismiss(immediate = immediate) {
+            if (splashOverlay === overlay) {
+                splashOverlay = null
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(): WebView {
         val wv = WebView(this)
+        wv.setBackgroundColor(if (currentIsDark) Color.parseColor("#0F0F0F") else Color.WHITE)
         wv.overScrollMode = View.OVER_SCROLL_NEVER
         wv.isVerticalScrollBarEnabled = false
         wv.isHorizontalScrollBarEnabled = false
@@ -158,11 +203,28 @@ class MainActivity : AppCompatActivity() {
         bridge = NativeBridge(
             context = this,
             offlineManager = offlineManager,
-            onThemeChanged = { isDark -> runOnUiThread { applySystemBars(isDark) } },
+            onThemeChanged = { mode, isDark ->
+                ThemePrefs.save(this, mode, isDark)
+                runOnUiThread {
+                    currentIsDark = isDark
+                    applySystemBars(isDark)
+                    splashOverlay?.applyTheme(isDark)
+                    if (::webView.isInitialized) {
+                        webView.setBackgroundColor(if (isDark) Color.parseColor("#0F0F0F") else Color.WHITE)
+                    }
+                    val targetNightMode = ThemePrefs.resolveNightMode(this)
+                    if (AppCompatDelegate.getDefaultNightMode() != targetNightMode) {
+                        AppCompatDelegate.setDefaultNightMode(targetNightMode)
+                    }
+                }
+            },
             onReloadRequested = {
                 runOnUiThread {
                     webView.loadUrl(lastLoadedUrl.ifBlank { BuildConfig.APP_URL })
                 }
+            },
+            onAppReadyCallback = {
+                runOnUiThread { dismissSplash(immediate = false) }
             },
         )
         wv.addJavascriptInterface(bridge, "EchoClipNative")
@@ -194,12 +256,21 @@ class MainActivity : AppCompatActivity() {
             return false
         }
 
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (url != null && url.startsWith("http")) {
+                lastLoadedUrl = url
+            }
+            // Give React a tiny window to invoke onAppReady(); otherwise smoothly dismiss
+            mainHandler.postDelayed({ dismissSplash(immediate = false) }, 320L)
+        }
+
         override fun onPageFinished(view: WebView, url: String?) {
             super.onPageFinished(view, url)
             if (url != null && url.startsWith("http")) {
                 lastLoadedUrl = url
             }
-            firstPaintDone = true
+            dismissSplash(immediate = false)
         }
 
         override fun onReceivedError(
@@ -208,7 +279,7 @@ class MainActivity : AppCompatActivity() {
             error: WebResourceError,
         ) {
             if (request.isForMainFrame) {
-                firstPaintDone = true
+                dismissSplash(immediate = true)
                 view.loadUrl("file:///android_asset/offline.html")
             }
         }
@@ -247,8 +318,8 @@ class MainActivity : AppCompatActivity() {
             }
             customView = view
             customViewCallback = callback
-            rootContainer.setPadding(0, 0, 0, 0)
-            webView.visibility = View.GONE
+            webContainer.setPadding(0, 0, 0, 0)
+            webContainer.visibility = View.GONE
             rootContainer.addView(
                 view,
                 FrameLayout.LayoutParams(
@@ -274,7 +345,7 @@ class MainActivity : AppCompatActivity() {
         customView = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
-        webView.visibility = View.VISIBLE
+        webContainer.visibility = View.VISIBLE
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         WindowInsetsControllerCompat(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
@@ -284,10 +355,10 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun applySystemBars(isDark: Boolean) {
         val bg = if (isDark) Color.parseColor("#0F0F0F") else Color.WHITE
-        val barColor = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) Color.TRANSPARENT else bg
+        val barColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Color.TRANSPARENT else bg
         window.statusBarColor = barColor
         window.navigationBarColor = barColor
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
         if (::rootContainer.isInitialized) rootContainer.setBackgroundColor(bg)
@@ -325,11 +396,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         exitFullScreen()
         if (::offlineManager.isInitialized) offlineManager.shutdown()
         if (::bridge.isInitialized) bridge.shutdown()
         if (::webView.isInitialized) {
-            rootContainer.removeView(webView)
+            webContainer.removeView(webView)
             webView.destroy()
         }
         super.onDestroy()

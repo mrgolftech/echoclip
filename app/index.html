@@ -10,14 +10,78 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="EchoClip" />
     <meta name="referrer" content="no-referrer" />
+    <link rel="preconnect" href="https://assets.biubiuenglish.com" crossorigin />
+    <link rel="dns-prefetch" href="https://assets.biubiuenglish.com" />
     <link rel="manifest" href="/manifest.webmanifest?v=4" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4" />
     <link rel="icon" type="image/png" href="/logo-32.png?v=4" />
     <link rel="apple-touch-icon" sizes="180x180" href="/logo-180.png?v=4" />
     <title>EchoClip · 视频精听英语工作室</title>
+    <script>
+      (function () {
+        try {
+          var m = localStorage.getItem('bbEnglish_theme');
+          var d = m === 'dark' || (m !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (d) document.documentElement.classList.add('dark');
+          if (window.EchoClipNative) {
+            document.documentElement.classList.add('is-native-app');
+            if (typeof window.EchoClipNative.setThemeMode === 'function') {
+              window.EchoClipNative.setThemeMode(m === 'dark' || m === 'light' ? m : 'system', d);
+            } else if (typeof window.EchoClipNative.setTheme === 'function') {
+              window.EchoClipNative.setTheme(d);
+            }
+          }
+        } catch (_) {}
+      })();
+    </script>
+    <style>
+      html { background: #faf8f7; }
+      html.dark { background: #121215; }
+      .ec-boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        background: #faf8f7; color: #141418; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+        overflow: hidden; z-index: 9999;
+      }
+      html.dark .ec-boot { background: #121215; color: #f4f3f6; }
+      .ec-boot-aura {
+        position: absolute; width: 320px; height: 320px; border-radius: 50%;
+        background: radial-gradient(circle, rgba(202,59,73,0.12) 0%, rgba(202,59,73,0.04) 50%, transparent 72%);
+        transform: translateY(-28px); animation: ecPulse 2.6s ease-in-out infinite;
+      }
+      html.dark .ec-boot-aura {
+        background: radial-gradient(circle, rgba(222,91,102,0.18) 0%, rgba(222,91,102,0.06) 50%, transparent 72%);
+      }
+      .ec-boot-mark {
+        position: relative; width: 64px; height: 64px; border-radius: 16px; margin-bottom: 18px;
+        background: linear-gradient(135deg, #e35664, #ca3b49 52%, #9f2331);
+        display: grid; place-items: center; box-shadow: 0 12px 28px rgba(202,59,73,0.24);
+      }
+      .ec-boot-brand { position: relative; display: flex; align-items: center; gap: 7px; font-size: 24px; font-weight: 700; letter-spacing: -0.025em; }
+      .ec-boot-badge {
+        font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; padding: 2px 7px; border-radius: 6px;
+        color: #ca3b49; background: rgba(202,59,73,0.09); border: 1px solid rgba(202,59,73,0.18);
+      }
+      html.dark .ec-boot-badge { color: #f07882; background: rgba(222,91,102,0.15); border-color: rgba(222,91,102,0.28); }
+      .ec-boot-tag { position: relative; margin-top: 8px; font-size: 12.5px; letter-spacing: 0.1em; color: #6a6770; }
+      html.dark .ec-boot-tag { color: #94919c; }
+      @keyframes ecPulse { 0%, 100% { transform: translateY(-28px) scale(0.96); opacity: 0.85; } 50% { transform: translateY(-28px) scale(1.06); opacity: 1; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="ec-boot" aria-hidden="true">
+        <div class="ec-boot-aura"></div>
+        <div class="ec-boot-mark">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+            <path d="M16 20.5c0-2.6 2.8-4.2 5-2.8l16 10c2.1 1.3 2.1 4.3 0 5.6l-16 10c-2.2 1.4-5-.2-5-2.8v-20Z" fill="#fff"/>
+            <path d="M42.5 23.5a11.5 11.5 0 0 1 0 17" stroke="#fff" stroke-opacity="0.95" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M48 18.2a18.5 18.5 0 0 1 0 27.6" stroke="#fff" stroke-opacity="0.72" stroke-width="3.6" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="ec-boot-brand"><span>EchoClip</span><span class="ec-boot-badge">STUDIO</span></div>
+        <div class="ec-boot-tag">视频精听 · 每一句都听懂</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
     <script src="/registerSW.js"></script>
   </body>

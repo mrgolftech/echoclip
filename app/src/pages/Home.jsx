@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { unwrap } from '../lib/media-utils.js'
@@ -7,14 +7,46 @@ import './Home.css'
 
 const categories = ['全部', '成长', '日常', '职场', '旅行', '美食', '文化', '健康', '科技', '时尚', '娱乐']
 const initialFilters = { category: '全部', accent: '全部', gender: '全部', sort: 'desc' }
+const INITIAL_RENDER_COUNT = 24
+const RENDER_BATCH_SIZE = 36
 
-const VideoCard = memo(function VideoCard({ video, learned = false }) {
+let episodeChunkPreloaded = false
+const prefetchedEpisodes = new Set()
+let hoverTimer = null
+
+function prefetchEpisode(ep) {
+  if (!episodeChunkPreloaded) {
+    episodeChunkPreloaded = true
+    import('./Episode.jsx').catch(() => { episodeChunkPreloaded = false })
+  }
+  if (ep && !prefetchedEpisodes.has(ep)) {
+    prefetchedEpisodes.add(ep)
+    api.getVideoByEpisode(ep).catch(() => { prefetchedEpisodes.delete(ep) })
+  }
+}
+
+function schedulePrefetch(ep) {
+  if (hoverTimer) window.clearTimeout(hoverTimer)
+  hoverTimer = window.setTimeout(() => prefetchEpisode(ep), 65)
+}
+
+function cancelPrefetch() {
+  if (hoverTimer) { window.clearTimeout(hoverTimer); hoverTimer = null }
+}
+
+const VideoCard = memo(function VideoCard({ video, learned = false, eager = false }) {
   const cover = video.cover || video.cover_url || ''
   const stars = Math.max(0, Math.min(5, Number(video.level || video.difficulty || 0)))
   return (
-    <Link to={'/episode/' + video.episode} className={'video-card ' + (learned ? 'is-learned' : '')}>
+    <Link
+      to={'/episode/' + video.episode}
+      className={'video-card ' + (learned ? 'is-learned' : '')}
+      onMouseEnter={() => schedulePrefetch(video.episode)}
+      onMouseLeave={cancelPrefetch}
+      onFocus={() => prefetchEpisode(video.episode)}
+    >
       <div className="video-cover">
-        {cover ? <img src={cover} alt={video.title || ''} loading="lazy" decoding="async" /> : <div className="cover-placeholder" />}
+        {cover ? <img src={cover} alt={video.title || ''} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} decoding="async" /> : <div className="cover-placeholder" />}
         <span className="episode-badge">EP {video.episode}</span>
         {learned && <span className="learned-badge"><Icon name="check" size={11} />已学</span>}
         <span className="duration-badge">{video.duration || '--:--'}</span>
@@ -44,6 +76,20 @@ export default function Home() {
   const [recentCourse, setRecentCourse] = useState(null)
   const [loading, setLoading] = useState(true)
   const [showFilter, setShowFilter] = useState(false)
+  const [visibleCount, setVisibleCount] = useState(INITIAL_RENDER_COUNT)
+  const sentinelRef = useRef(null)
+
+  useEffect(() => { setVisibleCount(INITIAL_RENDER_COUNT) }, [filters])
+
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || visibleCount >= videos.length) return undefined
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) setVisibleCount((c) => Math.min(videos.length, c + RENDER_BATCH_SIZE))
+    }, { rootMargin: '900px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [videos.length, visibleCount])
 
   useEffect(() => {
     const nextAuthor = authorFilter || undefined
@@ -110,7 +156,7 @@ export default function Home() {
             <div className="stat-item remaining"><strong>{remaining}</strong><span>待学习</span></div>
           </div>
         </div>
-        <Link to={continueHref} className="continue-learning"><Icon name="play" size={14} /><span>{continueLabel}</span></Link>
+        <Link to={continueHref} className="continue-learning" onMouseEnter={() => schedulePrefetch(continueEp)} onMouseLeave={cancelPrefetch} onFocus={() => prefetchEpisode(continueEp)}><Icon name="play" size={14} /><span>{continueLabel}</span></Link>
       </header>
 
       {authorFilter && (
@@ -164,7 +210,10 @@ export default function Home() {
       ) : videos.length === 0 ? (
         <div className="empty-feed"><Icon name="search" size={32} /><p>当前筛选条件下暂无课程</p><button type="button" onClick={() => setFilters(initialFilters)}>查看全部课程</button></div>
       ) : (
-        <div className="video-grid">{videos.map((v) => <VideoCard key={v.id || v.episode} video={v} learned={learnedIds.has(String(v.id)) || learnedIds.has(String(v.episode))} />)}</div>
+        <>
+          <div className="video-grid">{videos.slice(0, visibleCount).map((v, idx) => <VideoCard key={v.id || v.episode} video={v} eager={idx < 4} learned={learnedIds.has(String(v.id)) || learnedIds.has(String(v.episode))} />)}</div>
+          {visibleCount < videos.length && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} />}
+        </>
       )}
     </section>
   )

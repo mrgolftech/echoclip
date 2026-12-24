@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import { escapeRegex, playWordAudio, speakText, unwrap } from '../lib/media-utils.js'
+import { escapeRegex, loadVideoLookupMaps, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './NotebookDetail.css'
 
 const FALLBACK_MEANINGS = [
@@ -101,27 +101,10 @@ export default function NotebookDetail() {
         if (rs.item_type === 'vocab' || rs.item_type === 'word') rsMap[rs.item_id] = rs
       }
 
-      const videoIds = [...new Set(filtered.map((i) => i.video_id).filter(Boolean))]
-      const vMap = {}, tMaps = {}, idxMaps = {}, vcbMaps = {}
-      await Promise.allSettled(videoIds.map((vid) => api.getVideoById(vid).then((res) => {
-        const v = unwrap(res, null)
-        if (!v) return
-        vMap[vid] = v
-        if (v.transcript) {
-          const tm = {}, im = {}
-          v.transcript.forEach((sub, idx) => {
-            const k = (sub.id || '').startsWith('s:') ? sub.id : 's:' + (sub.id || '')
-            tm[k] = sub; im[k] = idx
-          })
-          tMaps[vid] = tm; idxMaps[vid] = im
-        }
-        if (v.vocab) {
-          vcbMaps[vid] = Object.fromEntries(v.vocab.map((vb) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), vb]))
-        }
-      })))
+      const { vMap, tMap: tMaps, vcbMap: vcbMaps } = await loadVideoLookupMaps(filtered.map((i) => i.video_id))
 
       const enriched = filtered.map((i) => {
-        const v = vMap[i.video_id], itemId = String(i.item_id).replace(/^\d+:?/, '')
+        const v = vMap[i.video_id], itemId = stripItemPrefix(i.item_id)
         if (i.item_type === 'sentence') {
           const sub = tMaps[i.video_id]?.[itemId] || {}
           return {
@@ -129,7 +112,7 @@ export default function NotebookDetail() {
             en: sub.text || '', cn: sub.cn || '',
             start: typeof sub.start === 'number' ? sub.start : null,
             end: typeof sub.end === 'number' ? sub.end : null,
-            subtitleIndex: idxMaps[i.video_id]?.[itemId] ?? 0,
+            subtitleIndex: sub._index ?? 0,
             audioUrl: v?.audio_url || '', analysis: sub.analysis || null,
             episode: v?.episode || 0, title: v?.title || '', videoId: i.video_id,
           }

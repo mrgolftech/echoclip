@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import { playWordAudio, unwrap } from '../lib/media-utils.js'
+import { loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './Notebooks.css'
 
 export default function Notebooks() {
@@ -25,18 +25,10 @@ export default function Notebooks() {
     try {
       const raw = unwrap(await api.getNotebookItems(nbId))
       const items = Array.isArray(raw) ? raw : []
-      const videoIds = [...new Set(items.map((i) => i.video_id).filter(Boolean))]
-      const vMap = {}, tMaps = {}, vcbMaps = {}
-      await Promise.allSettled(videoIds.map((vid) => api.getVideoById(vid).then((res) => {
-        const v = unwrap(res, null)
-        if (!v) return
-        vMap[vid] = v
-        if (v.transcript) tMaps[vid] = Object.fromEntries(v.transcript.map((s, idx) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), { ...s, _index: idx }]))
-        if (v.vocab) vcbMaps[vid] = Object.fromEntries(v.vocab.map((vb, idx) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), { ...vb, _index: idx }]))
-      })))
+      const { vMap, tMap: tMaps, vcbMap: vcbMaps } = await loadVideoLookupMaps(items.map((i) => i.video_id))
       const sentences = [], vocabs = []
       for (const i of items) {
-        const v = vMap[i.video_id], itemId = String(i.item_id).replace(/^\d+:?/, '')
+        const v = vMap[i.video_id], itemId = stripItemPrefix(i.item_id)
         if (i.item_type === 'sentence') {
           const sub = tMaps[i.video_id]?.[itemId]
           if (sub?.text) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: sub.text, cn: sub.cn || '', subIndex: sub._index, episode: v?.episode || 0, title: v?.title || '' })

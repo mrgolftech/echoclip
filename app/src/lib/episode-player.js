@@ -2,6 +2,16 @@ export const STUDY_MODES = [
   { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' }, { id: 'cn', label: '纯中' },
   { id: 'intensive', label: '精讲' }, { id: 'dictation', label: '听写' }, { id: 'cloze', label: '填空' }, { id: 'vocab', label: '词表' },
 ]
+export const MOBILE_MODE_MAP = [
+  { id: 'intensive', label: '精讲' }, { id: 'en', label: '跟读' }, { id: 'dictation', label: '听写' }, { id: 'vocab', label: '词表' },
+]
+export const MOBILE_PRIMARY_MODES = [
+  { id: 'cn', label: '纯中' }, { id: 'cloze', label: '填空' }, { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' },
+]
+export const SUBTITLE_MODE_MAP = [
+  { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' }, { id: 'cn', label: '纯中' }, { id: 'cloze', label: '填空' },
+]
+export const SPEED_MENU_RATES = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.25, 1.5, 1.75, 2]
 export const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75]
 export const PLAYER_STORAGE_KEYS = {
   studyMode: 'studyMode', playbackRate: 'bbEnglish_playbackRate',
@@ -49,9 +59,19 @@ export function writePlayerPrefs(prefs) {
   } catch {}
 }
 
-export function findActiveCueIndex(transcript, t) {
+export function findActiveCueIndex(transcript, t, hintIndex = -1) {
   const n = transcript?.length || 0
   if (!n) return -1
+  if (hintIndex >= 0 && hintIndex < n) {
+    const cur = transcript[hintIndex]
+    if (t >= cur.start && t < cur.end) return hintIndex
+    const nextIdx = hintIndex + 1
+    if (nextIdx < n) {
+      const nxt = transcript[nextIdx]
+      if (t >= cur.end && t < nxt.start) return hintIndex
+      if (t >= nxt.start && t < nxt.end) return nextIdx
+    } else if (t >= cur.start) return hintIndex
+  }
   let lo = 0, hi = n - 1, ans = 0
   while (lo <= hi) {
     const mid = (lo + hi) >> 1

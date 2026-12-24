@@ -5,9 +5,22 @@ export function isNativeApp() {
   return Boolean(window.EchoClipNative) || /EchoClipAndroid\//.test(navigator.userAgent || '')
 }
 
-export function syncNativeTheme(isDark) {
+export function syncNativeTheme(isDark, mode) {
   try {
-    window.EchoClipNative?.setTheme?.(Boolean(isDark))
+    if (typeof window.EchoClipNative?.setThemeMode === 'function') {
+      window.EchoClipNative.setThemeMode(mode || (isDark ? 'dark' : 'light'), Boolean(isDark))
+    } else {
+      window.EchoClipNative?.setTheme?.(Boolean(isDark))
+    }
+  } catch {}
+}
+
+let nativeReadyNotified = false
+export function notifyNativeAppReady() {
+  if (nativeReadyNotified || typeof window === 'undefined') return
+  nativeReadyNotified = true
+  try {
+    window.EchoClipNative?.onAppReady?.()
   } catch {}
 }
 

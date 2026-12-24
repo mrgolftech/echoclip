@@ -5,6 +5,7 @@ import Navbar from './components/Navbar'
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config/app-contract.js'
 import { appShellForPath, SIDEBAR_STORAGE_KEY } from './lib/navigation.js'
 import { applyTheme, getStoredTheme } from './lib/theme.js'
+import { notifyNativeAppReady } from './lib/native.js'
 import { clearApiCache } from './services/api'
 import './App.css'
 
@@ -70,6 +71,10 @@ export default function App() {
     const onExp = () => setUser(null)
     window.addEventListener('auth-expired', onExp)
     return () => window.removeEventListener('auth-expired', onExp)
+  }, [])
+  useEffect(() => {
+    const id = requestAnimationFrame(() => requestAnimationFrame(notifyNativeAppReady))
+    return () => cancelAnimationFrame(id)
   }, [])
 
   if (!authenticated && !publicRoute) return <Navigate to="/login" replace />

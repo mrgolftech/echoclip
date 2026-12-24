@@ -11,7 +11,7 @@ export function applyTheme(mode = getStoredTheme(), { persist = true } = {}) {
   if (persist) localStorage.setItem(THEME_STORAGE_KEY, n)
   const isDark = resolveIsDark(n)
   document.documentElement.classList.toggle('dark', isDark)
-  syncNativeTheme(isDark)
+  syncNativeTheme(isDark, n)
   window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: { mode: n, isDark } }))
   return { mode: n, isDark }
 }

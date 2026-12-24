@@ -195,25 +195,37 @@ router.get('/stats', (req: AuthRequest, res: Response) => {
      FROM user_progress up JOIN videos v ON v.id = up.video_id WHERE up.user_id = ? ORDER BY up.updated_at DESC LIMIT 6`,
     [uid]
   );
-  const counts = queryOne(
-    `SELECT
-      (SELECT COUNT(*) FROM favorites WHERE user_id = ? AND item_type = 'video') AS fv,
-      (SELECT COUNT(*) FROM favorites WHERE user_id = ? AND item_type = 'sentence') AS fs,
-      (SELECT COUNT(*) FROM favorites WHERE user_id = ? AND item_type IN ('vocab','word')) AS fw,
-      (SELECT COUNT(*) FROM notebooks WHERE user_id = ?) AS nbc,
-      (SELECT COUNT(*) FROM notebook_items ni JOIN notebooks n ON n.id = ni.notebook_id WHERE n.user_id = ? AND ni.item_type IN ('vocab','word')) AS nbw,
-      (SELECT COUNT(*) FROM notebook_items ni JOIN notebooks n ON n.id = ni.notebook_id WHERE n.user_id = ? AND ni.item_type = 'sentence') AS nbs,
-      (SELECT COUNT(*) FROM notes WHERE user_id = ?) AS notes,
-      (SELECT COUNT(*) FROM review_logs WHERE user_id = ?) AS log_total,
-      (SELECT COALESCE(SUM(CASE WHEN familiarity_level >= 3 THEN 1 ELSE 0 END), 0) FROM review_states WHERE user_id = ?) AS mastered,
-      (SELECT COALESCE(SUM(review_count), 0) FROM review_states WHERE user_id = ?) AS state_reviews,
-      (SELECT COUNT(*) FROM notebook_items ni JOIN notebooks n ON n.id = ni.notebook_id WHERE n.user_id = ? AND NOT EXISTS (
-        SELECT 1 FROM review_states rs WHERE rs.user_id = n.user_id AND rs.item_id = ni.item_id
-          AND (rs.item_type = ni.item_type OR (ni.item_type IN ('vocab','word') AND rs.item_type IN ('vocab','word')))
-          AND rs.next_review_at IS NOT NULL AND rs.next_review_at > datetime('now')
-      )) AS due`,
-    [uid, uid, uid, uid, uid, uid, uid, uid, uid, uid, uid]
+  const favAgg = queryOne(
+    `SELECT COALESCE(SUM(CASE WHEN item_type = 'video' THEN 1 ELSE 0 END), 0) AS fv,
+            COALESCE(SUM(CASE WHEN item_type = 'sentence' THEN 1 ELSE 0 END), 0) AS fs,
+            COALESCE(SUM(CASE WHEN item_type IN ('vocab','word') THEN 1 ELSE 0 END), 0) AS fw
+     FROM favorites WHERE user_id = ?`,
+    [uid]
   );
+  const nbAgg = queryOne(
+    `SELECT COALESCE(SUM(CASE WHEN ni.item_type IN ('vocab','word') THEN 1 ELSE 0 END), 0) AS nbw,
+            COALESCE(SUM(CASE WHEN ni.item_type = 'sentence' THEN 1 ELSE 0 END), 0) AS nbs,
+            COALESCE(SUM(CASE WHEN NOT EXISTS (
+              SELECT 1 FROM review_states rs WHERE rs.user_id = n.user_id AND rs.item_id = ni.item_id
+                AND (rs.item_type = ni.item_type OR (ni.item_type IN ('vocab','word') AND rs.item_type IN ('vocab','word')))
+                AND rs.next_review_at IS NOT NULL AND rs.next_review_at > datetime('now')
+            ) THEN 1 ELSE 0 END), 0) AS due
+     FROM notebook_items ni JOIN notebooks n ON n.id = ni.notebook_id WHERE n.user_id = ?`,
+    [uid]
+  );
+  const rsAgg = queryOne(
+    `SELECT COALESCE(SUM(CASE WHEN familiarity_level >= 3 THEN 1 ELSE 0 END), 0) AS mastered,
+            COALESCE(SUM(review_count), 0) AS state_reviews
+     FROM review_states WHERE user_id = ?`,
+    [uid]
+  );
+  const miscAgg = queryOne(
+    `SELECT (SELECT COUNT(*) FROM notebooks WHERE user_id = ?) AS nbc,
+            (SELECT COUNT(*) FROM notes WHERE user_id = ?) AS notes,
+            (SELECT COUNT(*) FROM review_logs WHERE user_id = ?) AS log_total`,
+    [uid, uid, uid]
+  );
+  const counts = { ...favAgg, ...nbAgg, ...rsAgg, ...miscAgg };
 
   const dayRows = queryAll(
     `SELECT d, SUM(v) AS v, SUM(s) AS s, SUM(r) AS r, SUM(rv) AS rv, SUM(rs) AS rs, SUM(rk) AS rk FROM (

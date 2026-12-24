@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { BRAND } from '../config/brand.js'
-import { playWordAudio, unwrap } from '../lib/media-utils.js'
+import { loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './Favorites.css'
 
 function processData(favorites, vMap, tMap, vcbMap) {
@@ -14,10 +14,10 @@ function processData(favorites, vMap, tMap, vcbMap) {
     if (item.item_type === 'video') {
       res.videos.push({ id: item.id, video_id: vid, episode: v?.episode, title: v?.title, cover: v?.cover, duration: v?.duration, author: v?.author, level: v?.level, category: v?.category, accent: v?.accent })
     } else if (item.item_type === 'sentence') {
-      const sid = String(item.item_id || '').replace(/^\d+:?/, ''), tr = tMap[vid]?.[sid]
+      const sid = stripItemPrefix(item.item_id), tr = tMap[vid]?.[sid]
       res.sentences.push({ id: item.id, itemId: item.item_id, video_id: vid, text: tr?.text || '', cn: tr?.cn || '', subIndex: tr?._index, episode: v?.episode, videoTitle: v?.title })
     } else if (item.item_type === 'vocab') {
-      const vcbId = String(item.item_id || '').replace(/^\d+:?/, ''), vb = vcbMap[vid]?.[vcbId]
+      const vcbId = stripItemPrefix(item.item_id), vb = vcbMap[vid]?.[vcbId]
       res.vocab.push({ id: item.id, itemId: item.item_id, video_id: vid, word: vb?.word || vcbId.replace(/^v:/, ''), phonetic: vb?.ipa_us || vb?.ipa_uk || '', meaning: vb?.meaning || '', vocabIndex: vb?._index, episode: v?.episode, videoTitle: v?.title })
     }
   }
@@ -49,17 +49,8 @@ export default function Favorites() {
         const list = Array.isArray(favs) ? favs : favs?.favorites || []
         if (cancelled) return
         setRaw(list)
-        const vIds = [...new Set(list.map((f) => f.video_id).filter(Boolean))]
-        if (!vIds.length) return
-        const videos = await Promise.all(vIds.map((id) => api.getVideoById(id).then(unwrap).catch(() => null)))
-        const vMap = {}, tMap = {}, vcbMap = {}
-        for (const v of videos) {
-          if (!v?.id) continue
-          vMap[v.id] = v
-          if (v.transcript) tMap[v.id] = Object.fromEntries(v.transcript.map((s, idx) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), { ...s, _index: idx }]))
-          if (v.vocab) vcbMap[v.id] = Object.fromEntries(v.vocab.map((vb, idx) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), { ...vb, _index: idx }]))
-        }
-        if (!cancelled) setVideoMap({ v: vMap, t: tMap, vcb: vcbMap })
+        const maps = await loadVideoLookupMaps(list.map((f) => f.video_id))
+        if (!cancelled) setVideoMap({ v: maps.vMap, t: maps.tMap, vcb: maps.vcbMap })
       } finally { if (!cancelled) setLoading(false) }
     })()
     return () => { cancelled = true }

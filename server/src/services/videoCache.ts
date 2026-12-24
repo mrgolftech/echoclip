@@ -1,34 +1,75 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
+import type { Request, Response } from 'express';
 import { config } from '../config';
 import { onVideosChanged, queryAll, queryOne } from '../db/connection';
 import { TranscriptItem, Video, VideoResponse, VocabItem } from '../types';
+
+export interface CachedPayload { raw: Buffer; gzip: Buffer; br: Buffer; etag: string; }
+
+function makePayload(obj: unknown): CachedPayload {
+  const raw = Buffer.from(JSON.stringify(obj), 'utf-8');
+  const gzip = zlib.gzipSync(raw, { level: 6 });
+  const br = zlib.brotliCompressSync(raw, {
+    params: {
+      [zlib.constants.BROTLI_PARAM_QUALITY]: 5,
+      [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+    },
+  });
+  const hash = crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 16);
+  return { raw, gzip, br, etag: `W/"${raw.length.toString(16)}-${hash}"` };
+}
+
+export function sendCachedPayload(req: Request, res: Response, payload: CachedPayload) {
+  res.setHeader('ETag', payload.etag);
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  const inm = String(req.headers['if-none-match'] || '');
+  if (inm && (inm === payload.etag || inm.includes(payload.etag))) return res.status(304).end();
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (payload.raw.length >= 1024 && ae.includes('br')) {
+    res.setHeader('Content-Encoding', 'br');
+    res.setHeader('Content-Length', String(payload.br.length));
+    return res.end(payload.br);
+  }
+  if (payload.raw.length >= 1024 && ae.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Length', String(payload.gzip.length));
+    return res.end(payload.gzip);
+  }
+  res.setHeader('Content-Length', String(payload.raw.length));
+  return res.end(payload.raw);
+}
 
 interface IndexedSubtitle {
   sub_index: number; start_sec: number; end_sec: number;
   en_text: string; cn_text: string; en_lower: string; cn_lower: string; total_len: number;
 }
 interface SearchEntry { summary: VideoResponse; blob: string; subtitles: IndexedSubtitle[]; }
+interface SearchIndexState { entries: SearchEntry[]; wordsPerMask: number; bigramMap: Map<string, Uint32Array>; }
 interface VocabOccurrence { video_id: string; episode: number; title: string; cover?: string; vocab: VocabItem; }
 interface MetaEntry { dbId: number; ascIdx: number; summary: VideoResponse; }
 interface MetaCache {
   listDesc: MetaEntry[]; listAsc: MetaEntry[];
   byEpisode: Map<number, MetaEntry>; byDbId: Map<number, MetaEntry>; byOriginalId: Map<string, MetaEntry>;
   fullByDbId: Map<number, VideoResponse>;
-  epJsonByEp: Map<number, string>;
-  idJsonById: Map<string, string>;
-  listJsonCache: Map<string, string>;
+  epPayloadByEp: Map<number, CachedPayload>;
+  idPayloadById: Map<string, CachedPayload>;
+  listPayloadCache: Map<string, CachedPayload>;
 }
 
 export type MediaSourceMode = 'cdn' | 'local' | 'local-first';
 
 let metaCache: MetaCache | null = null;
-let searchIndex: SearchEntry[] | null = null;
-let searchResultCache = new Map<string, { totalHits: number; results: any[] }>();
+let searchIndex: SearchIndexState | null = null;
+let searchPayloadCache = new Map<string, CachedPayload>();
 let vocabIndex: Map<string, VocabOccurrence[]> | null = null;
 let currentMediaSource: MediaSourceMode = config.media.source;
 
-const clearAll = () => { metaCache = null; searchIndex = null; searchResultCache.clear(); vocabIndex = null; };
+const clearAll = () => { metaCache = null; searchIndex = null; searchPayloadCache.clear(); vocabIndex = null; };
 onVideosChanged(clearAll);
 
 export const invalidateVideoCache = clearAll;
@@ -105,7 +146,7 @@ function getMeta(): MetaCache {
   }
   metaCache = {
     listDesc, listAsc: [...listDesc].reverse(), byEpisode, byDbId, byOriginalId,
-    fullByDbId: new Map(), epJsonByEp: new Map(), idJsonById: new Map(), listJsonCache: new Map(),
+    fullByDbId: new Map(), epPayloadByEp: new Map(), idPayloadById: new Map(), listPayloadCache: new Map(),
   };
   return metaCache;
 }
@@ -153,16 +194,16 @@ export function listCachedVideos(filters: {
   return out;
 }
 
-export function getCachedVideoListJson(filters: Parameters<typeof listCachedVideos>[0]): string {
+export function getCachedVideoListPayload(filters: Parameters<typeof listCachedVideos>[0]): CachedPayload {
   const m = getMeta();
   const key = [filters.category || '', filters.level || '', filters.accent || '', filters.gender || '', filters.author || '', filters.sort || 'desc', filters.includeTranscript ? '1' : '0'].join('|');
-  let json = m.listJsonCache.get(key);
-  if (!json) {
+  let payload = m.listPayloadCache.get(key);
+  if (!payload) {
     const data = listCachedVideos(filters);
-    json = JSON.stringify({ success: true, data, count: data.length });
-    if (m.listJsonCache.size < 64 && !filters.includeTranscript) m.listJsonCache.set(key, json);
+    payload = makePayload({ success: true, data, count: data.length });
+    if (m.listPayloadCache.size < 64 && !filters.includeTranscript) m.listPayloadCache.set(key, payload);
   }
-  return json;
+  return payload;
 }
 
 export function getCachedVideoByEpisode(episode: number): VideoResponse | undefined {
@@ -178,16 +219,16 @@ export function getCachedVideoByEpisode(episode: number): VideoResponse | undefi
   };
 }
 
-export function getCachedVideoByEpisodeJson(episode: number): string | undefined {
+export function getCachedVideoByEpisodePayload(episode: number): CachedPayload | undefined {
   const m = getMeta();
-  let json = m.epJsonByEp.get(episode);
-  if (!json) {
+  let payload = m.epPayloadByEp.get(episode);
+  if (!payload) {
     const data = getCachedVideoByEpisode(episode);
     if (!data) return undefined;
-    json = JSON.stringify({ success: true, data });
-    m.epJsonByEp.set(episode, json);
+    payload = makePayload({ success: true, data });
+    m.epPayloadByEp.set(episode, payload);
   }
-  return json;
+  return payload;
 }
 
 export function getCachedVideoById(id: string): VideoResponse | undefined {
@@ -196,24 +237,24 @@ export function getCachedVideoById(id: string): VideoResponse | undefined {
   return entry ? loadFull(m, entry) : undefined;
 }
 
-export function getCachedVideoByIdJson(id: string): string | undefined {
+export function getCachedVideoByIdPayload(id: string): CachedPayload | undefined {
   const m = getMeta();
   const key = String(id);
-  let json = m.idJsonById.get(key);
-  if (!json) {
+  let payload = m.idPayloadById.get(key);
+  if (!payload) {
     const data = getCachedVideoById(key);
     if (!data) return undefined;
-    json = JSON.stringify({ success: true, data });
-    m.idJsonById.set(key, json);
+    payload = makePayload({ success: true, data });
+    m.idPayloadById.set(key, payload);
   }
-  return json;
+  return payload;
 }
 
-function getSearchIndex(): SearchEntry[] {
+function getSearchIndex(): SearchIndexState {
   if (searchIndex) return searchIndex;
   const m = getMeta();
   const rows = queryAll('SELECT id, transcript FROM videos ORDER BY episode DESC') as { id: number; transcript?: string }[];
-  searchIndex = [];
+  const entries: SearchEntry[] = [];
   for (const row of rows) {
     const entry = m.byDbId.get(Number(row.id));
     if (!entry) continue;
@@ -230,16 +271,59 @@ function getSearchIndex(): SearchEntry[] {
       parts[i * 2] = enL;
       parts[i * 2 + 1] = cnL;
     }
-    searchIndex.push({ summary: entry.summary, blob: parts.join('\n'), subtitles });
+    entries.push({ summary: entry.summary, blob: parts.join('\n'), subtitles });
   }
+  const wordsPerMask = Math.max(1, Math.ceil(entries.length / 32));
+  const bigramMap = new Map<string, Uint32Array>();
+  for (let ei = 0; ei < entries.length; ei++) {
+    const blob = entries[ei].blob;
+    const wi = ei >>> 5;
+    const bit = 1 << (ei & 31);
+    for (let i = 0; i < blob.length - 1; i++) {
+      const c1 = blob.charCodeAt(i), c2 = blob.charCodeAt(i + 1);
+      if (c1 <= 32 || c2 <= 32) continue;
+      const g = blob.slice(i, i + 2);
+      let mask = bigramMap.get(g);
+      if (!mask) { mask = new Uint32Array(wordsPerMask); bigramMap.set(g, mask); }
+      mask[wi] |= bit;
+    }
+  }
+  searchIndex = { entries, wordsPerMask, bigramMap };
   return searchIndex;
 }
 
-export function searchCachedTranscripts(searchQuery: string) {
+function candidateEntryIndices(idx: SearchIndexState, q: string): number[] | null {
+  const grams: string[] = [];
+  for (let i = 0; i < q.length - 1; i++) {
+    if (q.charCodeAt(i) > 32 && q.charCodeAt(i + 1) > 32) grams.push(q.slice(i, i + 2));
+  }
+  if (!grams.length) return null;
+  const masks: Uint32Array[] = [];
+  for (const g of grams) {
+    const m = idx.bigramMap.get(g);
+    if (!m) return [];
+    masks.push(m);
+  }
+  const out: number[] = [];
+  for (let wi = 0; wi < idx.wordsPerMask; wi++) {
+    let bits = masks[0][wi];
+    for (let mi = 1; mi < masks.length && bits; mi++) bits &= masks[mi][wi];
+    while (bits) {
+      const lsb = bits & -bits;
+      const ei = (wi << 5) + (31 - Math.clz32(lsb));
+      if (ei < idx.entries.length) out.push(ei);
+      bits ^= lsb;
+    }
+  }
+  return out;
+}
+
+export function searchCachedTranscriptsPayload(searchQuery: string): CachedPayload {
   const q = searchQuery.toLowerCase();
-  const hit = searchResultCache.get(q);
+  const hit = searchPayloadCache.get(q);
   if (hit) return hit;
   const idx = getSearchIndex();
+  const candidates = candidateEntryIndices(idx, q);
   const re = new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
   const qLen = q.length;
   const countSub = (t: string) => {
@@ -249,7 +333,8 @@ export function searchCachedTranscripts(searchQuery: string) {
   };
   const results: any[] = [];
   let totalHits = 0;
-  for (const entry of idx) {
+  const iterEntries = candidates ? candidates.map((i) => idx.entries[i]) : idx.entries;
+  for (const entry of iterEntries) {
     if (entry.blob.indexOf(q) === -1) continue;
     const matches: any[] = [];
     for (const sub of entry.subtitles) {
@@ -274,10 +359,13 @@ export function searchCachedTranscripts(searchQuery: string) {
     });
   }
   results.sort((a, b) => b.max_rank - a.max_rank || b.episode - a.episode);
-  const out = { totalHits, results };
-  if (searchResultCache.size >= 128) searchResultCache.clear();
-  searchResultCache.set(q, out);
-  return out;
+  const payload = makePayload({
+    success: true, query: searchQuery, lang: /^[\x00-\x7F]+$/.test(searchQuery) ? 'en' : 'zh',
+    total_hits: totalHits, video_count: results.length, results,
+  });
+  if (searchPayloadCache.size >= 128) searchPayloadCache.clear();
+  searchPayloadCache.set(q, payload);
+  return payload;
 }
 
 function getVocabIndex(): Map<string, VocabOccurrence[]> {
@@ -306,8 +394,13 @@ export function getCachedVocabOccurrences(word: string, excludeVideoId?: string)
   return excludeVideoId ? list.filter((i) => String(i.video_id) !== String(excludeVideoId)) : list;
 }
 
+export function warmVideoCache() {
+  getCachedVideoListPayload({ sort: 'desc' });
+  getSearchIndex();
+}
+
 export function rebuildCachedSubtitleIndex() {
   clearAll();
   const idx = getSearchIndex();
-  return { videosProcessed: idx.length, subtitlesIndexed: idx.reduce((s, e) => s + e.subtitles.length, 0) };
+  return { videosProcessed: idx.entries.length, subtitlesIndexed: idx.entries.reduce((s, e) => s + e.subtitles.length, 0) };
 }

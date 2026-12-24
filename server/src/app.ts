@@ -7,7 +7,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { config } from './config';
 import { initDatabase } from './db/connection';
-import { getMediaSourceMode } from './services/videoCache';
+import { getMediaSourceMode, warmVideoCache } from './services/videoCache';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiLimiter, loadRateLimitConfigFromDb } from './middleware/rateLimit';
 import { loadSiteConfigFromDb } from './services/audit';
@@ -33,7 +33,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// Lightweight zero-dep gzip compression for JSON/text responses > 1KB
+// Lightweight zero-dep async gzip compression for uncached JSON/text responses > 1KB
 app.use((req, res, next) => {
   const ae = String(req.headers['accept-encoding'] || '');
   if (!ae.includes('gzip') || req.path.startsWith('/media/')) return next();
@@ -44,10 +44,15 @@ app.use((req, res, next) => {
     if (ct && !/json|text|javascript|svg|xml/i.test(ct)) return origSend(body);
     const buf = Buffer.isBuffer(body) ? body : typeof body === 'string' ? Buffer.from(body) : null;
     if (!buf || buf.length < 1024) return origSend(body);
-    res.setHeader('Content-Encoding', 'gzip');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.removeHeader('Content-Length');
-    return origSend(zlib.gzipSync(buf, { level: 4 }));
+    zlib.gzip(buf, { level: 4 }, (err, compressed) => {
+      if (res.headersSent) return;
+      if (err) { origSend(buf); return; }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.removeHeader('Content-Length');
+      origSend(compressed);
+    });
+    return res;
   }) as any;
   next();
 });
@@ -80,10 +85,49 @@ app.get('/api/health', (_req, res) => res.json({ success: true, message: 'Server
 const webDistDir = config.web.distDir;
 const webIndexHtml = path.join(webDistDir, 'index.html');
 const hasWebIndex = fs.existsSync(webIndexHtml);
+const PRECOMP_MIME: Record<string, string> = {
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+};
+const precompCache = new Map<string, { br: boolean; gz: boolean; mime: string }>();
+
+app.use((req, res, next) => {
+  if ((req.method !== 'GET' && req.method !== 'HEAD') || !req.path.startsWith('/assets/')) return next();
+  const ext = path.extname(req.path);
+  const mime = PRECOMP_MIME[ext];
+  if (!mime) return next();
+  let entry = precompCache.get(req.path);
+  if (!entry) {
+    const clean = path.posix.normalize(req.path).replace(/^\/+/, '');
+    if (clean.includes('..')) return next();
+    const abs = path.join(webDistDir, clean);
+    entry = { br: fs.existsSync(abs + '.br'), gz: fs.existsSync(abs + '.gz'), mime };
+    if (precompCache.size < 256) precompCache.set(req.path, entry);
+  }
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (entry.br && ae.includes('br')) {
+    req.url = req.url.replace(req.path, req.path + '.br');
+    res.setHeader('Content-Encoding', 'br');
+    res.setHeader('Content-Type', entry.mime);
+    res.setHeader('Vary', 'Accept-Encoding');
+  } else if (entry.gz && ae.includes('gzip')) {
+    req.url = req.url.replace(req.path, req.path + '.gz');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Type', entry.mime);
+    res.setHeader('Vary', 'Accept-Encoding');
+  }
+  next();
+});
+
 app.use(express.static(webDistDir, {
   index: false,
   maxAge: '7d',
   setHeaders(res, filePath) {
+    if (filePath.endsWith('.br') || filePath.endsWith('.gz')) {
+      const baseExt = path.extname(filePath.slice(0, filePath.lastIndexOf('.')));
+      if (PRECOMP_MIME[baseExt]) res.setHeader('Content-Type', PRECOMP_MIME[baseExt]);
+    }
     if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
     else if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   },
@@ -104,6 +148,7 @@ export async function startApp() {
   await initDatabase();
   loadRateLimitConfigFromDb();
   loadSiteConfigFromDb();
+  setImmediate(() => { try { warmVideoCache(); } catch {} });
   return app;
 }
 export default app;

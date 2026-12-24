@@ -1,57 +1,11 @@
 html.dark, html.dark body, html.dark #root, html.dark .app-shell, html.dark .episode-app-main { background: var(--bg-primary); color: var(--text-primary); }
 html.dark input, html.dark textarea, html.dark select { color-scheme: dark; }
-html.dark .favorites .video-body h3, html.dark .vocab-meaning { color: var(--text-primary); }
-html.dark .vocab-phonetic { color: var(--text-muted); }
-html.dark .favorites .video-card, html.dark .sentence-card, html.dark .vocab-card { background: var(--bg-card); border-color: var(--border-color); box-shadow: var(--shadow-sm); }
-html.dark .favorites .video-cover { background: var(--bg-elevated); }
-html.dark .progress-bar { background: var(--bg-elevated); }
 html.dark .toast-success { background: #14532d; color: #86efac; border-color: #166534; }
 html.dark .toast-error { background: #450a0a; color: #fca5a5; border-color: #7f1d1d; }
-html.dark .episode-page, html.dark .episode-transcript, html.dark .transcript-hidden-panel, html.dark .transcript-panel-head { background: var(--bg-primary); color: var(--text-primary); border-color: var(--border-color); }
-html.dark .episode-header, html.dark .current-cue-card, html.dark .player-fs-container, html.dark .speed-menu, html.dark .dictation-actions button, html.dark .shadowing-actions button, html.dark .vocab-detail-toolbar, html.dark .vocab-detail-phonetics, html.dark .vocab-detail-definition, html.dark .vocab-detail-examples, html.dark .vocab-detail-collocations, html.dark .note-sheet, html.dark .download-format-modal { background: var(--bg-card); border-color: var(--border-color); color: var(--text-primary); }
-html.dark .header-home-link, html.dark .header-nav-link { background: var(--bg-elevated); border-color: var(--border-color); color: var(--text-secondary); }
-html.dark .header-ep-title, html.dark .transcript-panel-title { color: var(--text-primary); }
-html.dark .header-mode-tabs button.active { background: var(--bg-card); color: var(--accent); }
-html.dark .transcript-item { background: transparent; border-color: transparent; }
-html.dark .transcript-item.active { background: var(--accent-light); border-color: var(--accent-soft); border-left-color: var(--accent); }
-html.dark .episode-header { border-color: var(--border-color); }
-html.dark .header-home-link, html.dark .header-nav-link, html.dark .header-mode-tabs button, html.dark .episode-header-actions button, html.dark .toolbar-button, html.dark .current-cue-cn, html.dark .subtitle-cn-text, html.dark .shadowing-cn, html.dark .vocab-detail-counter, html.dark .note-cue-cn { color: var(--text-secondary); }
-html.dark .header-nav-link:hover, html.dark .episode-header-actions button:hover, html.dark .current-cue-header button:hover, html.dark .speed-menu button:hover, html.dark .speed-menu button.active, html.dark .dictation-actions button:hover { background: var(--bg-elevated); color: var(--accent); }
-html.dark .toolbar-button.selected { background: transparent; color: var(--accent); }
-@media (hover: hover) and (pointer: fine) { html.dark .toolbar-button:hover { background: transparent; color: var(--accent); } }
-html.dark .header-mode-tabs, html.dark .player-toolbar, html.dark .mobile-mode-tabs { background: var(--bg-elevated); border-color: var(--border-color); }
-html.dark .player-toolbar, html.dark .current-cue-header, html.dark .toolbar-divider, html.dark .episode-transcript, html.dark .transcript-hidden-panel, html.dark .episode-page .intensive-header, html.dark .episode-page .vocab-header, html.dark .vocab-detail-toolbar, html.dark .vocab-detail-examples { border-color: var(--border-color); }
-html.dark .transport-icon, html.dark .play-icon { background: var(--bg-card-hover); }
-html.dark .current-cue-en, html.dark .subtitle-en-text, html.dark .cue-word, html.dark .shadowing-en, html.dark .intensive-analysis b, html.dark .episode-page .vocab-card-main strong, html.dark .vocab-detail-heading h2, html.dark .definition, html.dark .note-sheet-header h3, html.dark .note-sheet-cue p { color: var(--text-primary); }
-html.dark .current-cue-progress-track, html.dark .dictation-panel textarea, html.dark .dictation-actions button, html.dark .dictation-panel kbd, html.dark .cloze-input { border-color: var(--border-strong); background: var(--bg-elevated); color: var(--text-primary); }
-html.dark .current-cue-hint, html.dark .dictation-index, html.dark .dictation-panel p, html.dark .dictation-shortcuts, html.dark .intensive-analysis, html.dark .episode-page .vocab-card-main > span, html.dark .vocab-detail-heading span, html.dark .vocab-detail-phonetics, html.dark .vocab-detail-more { color: var(--text-muted); }
-html.dark .transcript-item:hover { background: var(--bg-elevated); }
-html.dark .transcript-item.active { background: var(--accent-light); }
-html.dark .transcript-actions button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-primary); }
-html.dark .intensive-item { background: var(--bg-card); border-color: var(--border-color); }
-html.dark .intensive-item.active { border-color: var(--accent); }
-html.dark .episode-page .vocab-card:hover { background: var(--bg-elevated); }
-html.dark .shadowing-actions button, html.dark .note-btn-cancel { background: var(--bg-elevated); border-color: var(--border-strong); color: var(--text-secondary); }
-html.dark .vocab-detail-panel { background: var(--bg-primary); }
-html.dark .mobile-sticky-player { background: var(--bg-primary); }
-html.dark .vocab-detail-heading { background: var(--accent-soft); }
-html.dark .vocab-detail-heading span, html.dark .pos { background: var(--bg-elevated); color: var(--accent); }
-html.dark .note-sheet-cue { background: var(--bg-elevated); border-color: var(--border-color); }
-html.dark .transcript-hidden-overlay button { background: var(--bg-glass); border-color: var(--border-strong); color: var(--text-primary); }
-html.dark .note-sheet-header, html.dark .note-sheet-actions { border-color: var(--border-color); }
-html.dark .note-sheet-header button, html.dark .close-btn { background: var(--bg-elevated); color: var(--text-secondary); }
-html.dark .note-textarea { background: var(--input-bg); color: var(--text-primary); }
-html.dark .note-btn-cancel:hover, html.dark .close-btn:hover { background: var(--chip-hover); }
-html.dark .download-format-option { background: var(--bg-elevated); color: var(--text-primary); }
-html.dark .download-format-option:hover, html.dark .download-format-option.active { background: var(--accent-light); color: var(--accent); }
-html.dark .download-format-cancel { color: var(--text-muted); }
 html.dark .cue-word.keyword-highlight-purple { background: rgba(255, 30, 66, 0.22); color: #fda4af; }
 html.dark .cue-word.keyword-highlight-orange { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
 html.dark .cue-word.keyword-highlight-blue { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
 html.dark .cue-word.keyword-highlight-green { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
-html.dark .note-btn-delete { background: var(--danger-bg); color: var(--danger); }
-html.dark .dictation-feedback.correct { background: rgba(20, 83, 45, 0.38); color: #86efac; }
-html.dark .dictation-feedback.incorrect { background: rgba(127, 29, 29, 0.4); color: #fca5a5; }
 html.dark .activate-page, html.dark .demo-login { background: var(--bg-primary); color: var(--text-primary); }
 html.dark .activate-card, html.dark .demo-login-container { background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-primary); }
 html.dark .activate-card label { color: var(--text-secondary); }

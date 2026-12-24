@@ -3,4 +3,6 @@
     <color name="brand_crimson">#CA3B49</color>
     <color name="bg_light">#FFFFFF</color>
     <color name="bg_dark">#0F0F0F</color>
+    <color name="splash_bg_light">#FAF8F7</color>
+    <color name="splash_bg_dark">#121215</color>
 </resources>

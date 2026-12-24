@@ -9,8 +9,9 @@ import java.util.Locale
 class NativeBridge(
     context: Context,
     private val offlineManager: OfflineMediaManager,
-    private val onThemeChanged: (Boolean) -> Unit,
+    private val onThemeChanged: (String?, Boolean) -> Unit,
     private val onReloadRequested: () -> Unit,
+    private val onAppReadyCallback: () -> Unit,
 ) : TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
@@ -34,7 +35,17 @@ class NativeBridge(
 
     @JavascriptInterface
     fun setTheme(isDark: Boolean) {
-        onThemeChanged(isDark)
+        onThemeChanged(null, isDark)
+    }
+
+    @JavascriptInterface
+    fun setThemeMode(mode: String?, isDark: Boolean) {
+        onThemeChanged(mode, isDark)
+    }
+
+    @JavascriptInterface
+    fun onAppReady() {
+        onAppReadyCallback()
     }
 
     @JavascriptInterface
