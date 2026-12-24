@@ -6,7 +6,7 @@ import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config/app-contract.js'
 import { appShellForPath, SIDEBAR_STORAGE_KEY } from './lib/navigation.js'
 import { applyTheme, getStoredTheme } from './lib/theme.js'
 import { notifyNativeAppReady } from './lib/native.js'
-import { clearApiCache } from './services/api'
+import api, { clearApiCache } from './services/api'
 import './App.css'
 
 const Login = lazy(() => import('./pages/Login'))
@@ -28,13 +28,33 @@ const Fallback = <div className="page-loading">加载中…</div>
 
 applyTheme(getStoredTheme(), { persist: false })
 
+function SiteNoticeBanner() {
+  const [notice, setNotice] = useState('')
+  const [dismissed, setDismissed] = useState(() => sessionStorage.getItem('echoclip_dismissed_notice') || '')
+  useEffect(() => {
+    let active = true
+    const load = () => api.getSiteNotice().then((r) => { if (active) setNotice(String(r?.data?.siteNotice || '').trim()) }).catch(() => {})
+    load()
+    const onUpdate = () => { clearApiCache('/api/site-notice'); load() }
+    window.addEventListener('site-notice-updated', onUpdate)
+    return () => { active = false; window.removeEventListener('site-notice-updated', onUpdate) }
+  }, [])
+  if (!notice || notice === dismissed) return null
+  return (
+    <div className="site-notice-banner" role="status">
+      <span className="site-notice-text">{notice}</span>
+      <button type="button" className="site-notice-close" aria-label="关闭公告" onClick={() => { sessionStorage.setItem('echoclip_dismissed_notice', notice); setDismissed(notice) }}>×</button>
+    </div>
+  )
+}
+
 function ProtectedLayout({ user, onLogout, onUserUpdate }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true')
   const toggle = useCallback(() => setCollapsed((c) => (localStorage.setItem(SIDEBAR_STORAGE_KEY, String(!c)), !c)), [])
   return (
     <div className={'app-shell ' + (collapsed ? 'sidebar-collapsed' : '')}>
       <Navbar user={user} collapsed={collapsed} onToggleCollapsed={toggle} onLogout={onLogout} />
-      <main className="app-main"><Suspense fallback={Fallback}><Routes>
+      <main className="app-main"><SiteNoticeBanner /><Suspense fallback={Fallback}><Routes>
         <Route path="/" element={<Home />} />
         <Route path="/search" element={<Search />} />
         <Route path="/favorites" element={<Favorites />} />

@@ -59,11 +59,14 @@ router.post('/register', authLimiter, (req: Request, res: Response, next) => {
       if (queryOne('SELECT id FROM users WHERE phone = ?', [phone])) return res.status(409).json({ success: false, message: '该手机号已注册' });
       userId = run('INSERT INTO users (phone, password, name, nickname, is_active) VALUES (?, ?, ?, ?, 1)', [phone, hashed, display, display]).lastInsertRowid;
     }
-    run("UPDATE activation_links SET user_id = ?, phone = ?, used_at = datetime('now'), initial_password = NULL WHERE id = ?", [userId, phone, invite.id]);
+    const clientIp = getClientIp(req);
+    const regDevice = String(deviceName || '').trim().slice(0, 120) || null;
+    const regUa = String(req.headers['user-agent'] || '').slice(0, 300) || null;
+    run("UPDATE activation_links SET user_id = ?, phone = ?, used_at = datetime('now'), used_ip = ?, used_device = ?, used_user_agent = ?, initial_password = NULL WHERE id = ?", [userId, phone, clientIp, regDevice, regUa, invite.id]);
     const user = queryOne('SELECT * FROM users WHERE id = ?', [userId]);
     registerDevice(userId, deviceId, deviceName);
-    run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [getClientIp(req), userId]);
-    recordAuditLog({ req, userId, phone, action: 'auth.register', target: invite.token });
+    run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [clientIp, userId]);
+    recordAuditLog({ req, userId, phone, action: 'auth.register', target: invite.token, detail: { deviceName: regDevice || 'Unknown' } });
     res.json({ success: true, data: { token: signToken(user, deviceId), user: publicUser(user) } });
   }).catch(next);
 });

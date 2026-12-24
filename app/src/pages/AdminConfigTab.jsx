@@ -51,6 +51,7 @@ export default function AdminConfigTab({ overview, onToast, onChanged }) {
         siteNotice: site.siteNotice,
       })
       if (res?.data) setSite(res.data)
+      window.dispatchEvent(new Event('site-notice-updated'))
       onToast(res?.message || '站点配置已保存'); onChanged?.()
     } catch (e) { onToast(e?.message || '保存失败', 'error') } finally { setSiteBusy(false) }
   }

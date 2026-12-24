@@ -10,7 +10,7 @@ import { initDatabase } from './db/connection';
 import { getMediaSourceMode, warmVideoCache } from './services/videoCache';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { apiLimiter, loadRateLimitConfigFromDb } from './middleware/rateLimit';
-import { loadSiteConfigFromDb } from './services/audit';
+import { getSiteConfig, loadSiteConfigFromDb } from './services/audit';
 import videosRouter from './routes/videos';
 import searchRouter from './routes/search';
 import authRouter from './routes/auth';
@@ -81,6 +81,7 @@ app.use('/api/dict', dictRouter);
 app.use('/api/activate', activationRouter);
 app.use('/api/admin', adminRouter);
 app.get('/api/health', (_req, res) => res.json({ success: true, message: 'Server is running', mediaSource: getMediaSourceMode() }));
+app.get('/api/site-notice', (_req, res) => { const s = getSiteConfig(); res.json({ success: true, data: { siteNotice: s.siteNotice, allowRegistration: s.allowRegistration } }); });
 
 const webDistDir = config.web.distDir;
 const webIndexHtml = path.join(webDistDir, 'index.html');

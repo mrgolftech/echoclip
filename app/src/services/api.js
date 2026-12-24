@@ -134,7 +134,8 @@ const api = {
   getAdminRateLimit: () => request('/api/admin/rate-limit'),
   updateAdminRateLimit: (payload) => request('/api/admin/rate-limit', json('PUT', payload)),
   resetAdminRateLimit: () => request('/api/admin/rate-limit/reset', json('POST', {})),
-  updateAdminSiteConfig: (payload) => request('/api/admin/site-config', json('PUT', payload)),
+  getSiteNotice: () => request('/api/site-notice', {}, { cacheTtl: CACHE_TTL }),
+  updateAdminSiteConfig: (payload) => request('/api/admin/site-config', json('PUT', payload), { invalidate: '/api/site-notice' }),
   setAdminMediaSource: (mode) => request('/api/admin/media-source', json('PUT', { mode })),
   generateAdminCodes: (count) => request('/api/admin/generate-codes', json('POST', { count })),
 }

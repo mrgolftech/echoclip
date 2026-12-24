@@ -70,6 +70,9 @@ const MIGRATIONS: [string, string, string][] = [
   ['user_progress', 'item_type', "TEXT DEFAULT 'video'"], ['user_progress', 'item_id', 'TEXT'],
   ['devices', 'device_id', 'TEXT'], ['notebooks', 'color', 'TEXT'], ['videos', 'original_title', 'TEXT'],
   ['videos', 'source_episode', 'INTEGER'],
+  ['activation_links', 'used_ip', 'TEXT'],
+  ['activation_links', 'used_device', 'TEXT'],
+  ['activation_links', 'used_user_agent', 'TEXT'],
 ];
 
 export async function initDatabase(): Promise<DatabaseSync> {

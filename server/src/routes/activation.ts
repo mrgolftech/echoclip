@@ -3,6 +3,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { queryOne, run } from '../db/connection';
 import { publicUser, registerDevice, signToken } from '../services/authTokens';
+import { getClientIp, getSiteConfig, recordAuditLog } from '../services/audit';
 
 const router = Router();
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -37,6 +38,7 @@ router.post('/:token', (req: Request, res: Response) => {
     if (!user) return res.status(404).json({ success: false, message: '账号不存在' });
     run('UPDATE users SET is_active = 1 WHERE id = ?', [user.id]);
   } else {
+    if (!getSiteConfig().allowRegistration) return res.status(403).json({ success: false, message: '站点已暂停新用户注册' });
     const phone = String(req.body?.phone || '').trim();
     const password = String(req.body?.password || '');
     const email = String(req.body?.email || '').trim();
@@ -48,8 +50,13 @@ router.post('/:token', (req: Request, res: Response) => {
     user = queryOne('SELECT * FROM users WHERE id = ?', [uid]);
     run('UPDATE activation_links SET user_id = ?, phone = ? WHERE id = ?', [user.id, phone, link.id]);
   }
-  run("UPDATE activation_links SET used_at = datetime('now'), initial_password = NULL WHERE id = ?", [link.id]);
+  const clientIp = getClientIp(req);
+  const regDevice = String(deviceName || '').trim().slice(0, 120) || null;
+  const regUa = String(req.headers['user-agent'] || '').slice(0, 300) || null;
+  run("UPDATE activation_links SET used_at = datetime('now'), used_ip = ?, used_device = ?, used_user_agent = ?, initial_password = NULL WHERE id = ?", [clientIp, regDevice, regUa, link.id]);
   registerDevice(user.id, deviceId, deviceName);
+  run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [clientIp, user.id]);
+  recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.register', target: link.token, detail: { deviceName: regDevice || 'Unknown', via: 'activate' } });
   const refreshed = queryOne('SELECT * FROM users WHERE id = ?', [user.id]);
   res.json({ success: true, token: signToken(refreshed, deviceId), data: publicUser(refreshed) });
 });

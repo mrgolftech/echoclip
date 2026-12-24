@@ -1,6 +1,6 @@
 {
   "name": "biubiu-english-server",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "license": "LicenseRef-NonCommercial-AllRightsReserved",
   "description": "Unified Backend + SPA Server for BiuBiu English",
   "main": "dist/index.js",

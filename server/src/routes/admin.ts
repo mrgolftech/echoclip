@@ -104,11 +104,12 @@ router.get('/invites', (req: Request, res: Response) => {
   if (status === 'unused') conds.push('a.used_at IS NULL AND a.voided_at IS NULL');
   else if (status === 'used') conds.push('a.used_at IS NOT NULL');
   else if (status === 'voided') conds.push('a.voided_at IS NOT NULL');
-  if (q) { conds.push('(a.token LIKE ? OR a.phone LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+  if (q) { conds.push('(a.token LIKE ? OR COALESCE(u.phone, a.phone) LIKE ? OR u.nickname LIKE ? OR u.name LIKE ? OR COALESCE(a.used_ip, u.last_ip) LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
-  const total = Number(queryOne(`SELECT COUNT(*) as c FROM activation_links a ${where}`, params)?.c || 0);
+  const total = Number(queryOne(`SELECT COUNT(*) as c FROM activation_links a LEFT JOIN users u ON u.id = a.user_id ${where}`, params)?.c || 0);
   const rows = queryAll(
-    `SELECT a.id, a.token, a.user_id, COALESCE(u.phone, a.phone) AS phone, u.nickname, a.used_at, a.voided_at, a.created_at
+    `SELECT a.id, a.token, a.user_id, COALESCE(u.phone, a.phone) AS phone, u.name, u.nickname, u.email, u.is_active AS user_active,
+            u.last_ip, u.last_active_at, a.used_ip, a.used_device, a.used_user_agent, a.used_at, a.voided_at, a.created_at
      FROM activation_links a LEFT JOIN users u ON u.id = a.user_id
      ${where} ORDER BY a.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, (page - 1) * limit],

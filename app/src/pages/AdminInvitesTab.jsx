@@ -18,7 +18,6 @@ export default function AdminInvitesTab({ onToast, onChanged }) {
   const [loading, setLoading] = useState(true)
   const [genCount, setGenCount] = useState(5)
   const [genBusy, setGenBusy] = useState(false)
-  const [newCodes, setNewCodes] = useState([])
 
   const load = useCallback(async (st = status, kw = q, p = page) => {
     setLoading(true)
@@ -36,9 +35,8 @@ export default function AdminInvitesTab({ onToast, onChanged }) {
       const n = Math.min(50, Math.max(1, Number.parseInt(String(genCount), 10) || 1))
       const res = await api.generateAdminCodes(n)
       const list = res?.codes || []
-      setNewCodes(list)
-      onToast(`已签发 ${list.length} 个邀请码`)
-      setPage(1); await load(status, q, 1); onChanged?.()
+      onToast(`已签发 ${list.length} 个邀请码，可在下方清单直接复制`)
+      setStatus('all'); setQ(''); setPage(1); await load('all', '', 1); onChanged?.()
     } catch (e) { onToast(e?.message || '生成失败', 'error') } finally { setGenBusy(false) }
   }
 
@@ -63,9 +61,7 @@ export default function AdminInvitesTab({ onToast, onChanged }) {
         <div className="admin-code-row">
           <input type="number" min="1" max="50" value={genCount} onChange={(e) => setGenCount(e.target.value)} aria-label="数量" />
           <button type="button" className="admin-btn-primary" onClick={generate} disabled={genBusy}>{genBusy ? '生成中…' : '生成邀请码'}</button>
-          {newCodes.length > 0 && <button type="button" className="admin-btn-ghost" onClick={() => copyText(newCodes.join('\n'), '已复制全部新码')}>复制新码</button>}
         </div>
-        {newCodes.length > 0 && <div className="admin-codes-box">{newCodes.map((c) => <div key={c}>{c}</div>)}</div>}
       </section>
 
       <section className="settings-card">
@@ -78,7 +74,7 @@ export default function AdminInvitesTab({ onToast, onChanged }) {
           </div>
         </div>
         <div className="admin-toolbar">
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="按邀请码或绑定手机号搜索…" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="按邀请码、手机号、昵称或注册 IP 搜索…" />
         </div>
         {loading ? <p className="muted">正在加载邀请码…</p> : data.items.length === 0 ? <p className="muted">暂无邀请码记录</p> : (
           <div className="admin-list">
@@ -97,11 +93,18 @@ export default function AdminInvitesTab({ onToast, onChanged }) {
                     </div>
                   </div>
                   <div className="admin-meta-grid">
-                    <span>使用者：<b>{item.phone || '未绑定'}{item.nickname ? `（${item.nickname}）` : ''}</b></span>
+                    <span>使用者：<b>{item.phone || '未绑定'}{(item.nickname || item.name) ? `（${item.nickname || item.name}）` : ''}{item.user_id ? ` · ID #${item.user_id}` : ''}</b></span>
+                    {item.user_id && item.user_active === 0 && <span className="admin-badge is-danger">账号已停用</span>}
                     <span>创建：<b>{fmtTime(item.created_at)}</b></span>
-                    {item.used_at && <span>使用：<b>{fmtTime(item.used_at)}</b></span>}
+                    {item.used_at && <span>注册时间：<b>{fmtTime(item.used_at)}</b></span>}
+                    {item.used_at && <span>注册 IP：<b className="admin-mono">{item.used_ip || item.last_ip || '—'}</b></span>}
+                    {item.used_at && item.last_ip && item.used_ip && item.last_ip !== item.used_ip && <span>最近 IP：<b className="admin-mono">{item.last_ip}</b></span>}
+                    {item.used_device && <span>注册设备：<b>{item.used_device}</b></span>}
+                    {item.email && <span>邮箱：<b className="admin-mono">{item.email}</b></span>}
+                    {item.last_active_at && <span>最近活跃：<b>{fmtTime(item.last_active_at)}</b></span>}
                     {item.voided_at && <span>作废：<b>{fmtTime(item.voided_at)}</b></span>}
                   </div>
+                  {item.used_user_agent && <div className="admin-audit-detail">注册 UA: {item.used_user_agent}</div>}
                 </article>
               )
             })}
