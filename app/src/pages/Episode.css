@@ -58,8 +58,8 @@
 .current-cue-header .switch-dictation-button { width: auto; height: 24px; display: inline-flex; align-items: center; padding: 0 9px; border-radius: 6px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 600; }
 .current-cue-header .switch-dictation-button:hover { background: var(--accent-soft); }
 .current-cue-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 14px 18px; text-align: left; }
-.current-cue-en { width: 100%; color: #0f172a; font-size: 20px; font-weight: 600; line-height: 1.55; cursor: pointer; }
-.current-cue-cn { width: 100%; color: #475569; font-size: 14.5px; line-height: 1.55; cursor: pointer; }
+.current-cue-en { width: 100%; color: #0f172a; font-size: var(--subtitle-font-size, 16px); font-weight: 600; line-height: 1.55; cursor: pointer; }
+.current-cue-cn { width: 100%; color: #475569; font-size: var(--subtitle-cn-font-size, 15px); line-height: 1.55; cursor: pointer; }
 .recording-controls { display: flex; align-items: center; gap: 6px; min-height: 34px; margin: 6px 0 10px; padding: 4px 8px; border: 1px solid var(--accent-ring); border-radius: 10px; background: var(--accent-light); color: var(--accent-hover); }
 .current-cue-card > .recording-controls { flex-shrink: 0; margin: 0 16px 12px; }
 .recording-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 3px 7px; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
@@ -157,8 +157,8 @@
 .transcript-actions button.active { color: var(--accent-hover); background: var(--accent-soft); }
 .transcript-item.active .transcript-actions button:hover { background: var(--accent-soft); color: var(--accent-hover); }
 .transcript-content { padding-left: 0; padding-right: 0; }
-.subtitle-en-text { font-size: 16px; line-height: 1.75; font-weight: 500; letter-spacing: .2px; color: #111827; margin-bottom: 2px; word-wrap: break-word; overflow-wrap: break-word; }
-.subtitle-cn-text { font-size: 16px; line-height: 26px; color: #6b7280; transition: all .3s; }
+.subtitle-en-text { font-size: var(--subtitle-font-size, 16px); line-height: 1.65; font-weight: 500; letter-spacing: .2px; color: #111827; margin-bottom: 3px; word-wrap: break-word; overflow-wrap: break-word; }
+.subtitle-cn-text { font-size: var(--subtitle-cn-font-size, 15px); line-height: 1.6; color: #6b7280; transition: color .2s; }
 .cue-word { display: inline; padding: 1px 2px; border: 0; border-radius: 4px; background: transparent; color: #111827; font-size: inherit; font-weight: inherit; cursor: pointer; text-decoration: none; transition: color .15s, background-color .15s; }
 .cue-word-active { color: var(--accent-hover); font-weight: 700; }
 .cue-word:hover { color: var(--accent); text-decoration: underline; }
@@ -180,8 +180,8 @@
 .episode-page .vocab-card-main small { color: #9ca3af; font-size: 11px; }
 .episode-page .vocab-card-main > span { color: #6b7280; font-size: 13px; line-height: 1.5; }
 .shadowing-panel { display: flex; flex-direction: column; width: 100%; gap: 14px; }
-.shadowing-en { color: #111827; font-weight: 600; line-height: 1.6; }
-.shadowing-cn { color: #6b7280; font-size: 14px; line-height: 1.6; }
+.shadowing-en { color: #111827; font-size: var(--subtitle-font-size, 16px); font-weight: 600; line-height: 1.6; }
+.shadowing-cn { color: #6b7280; font-size: var(--subtitle-cn-font-size, 15px); line-height: 1.6; }
 .shadowing-actions { display: flex; justify-content: center; gap: 12px; }
 .shadowing-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 8px 18px; border: 1px solid #e5e7eb; border-radius: 999px; background: #fff; color: #6b7280; font-size: 13px; }
 .vocab-detail-panel { background: #f7f7f7; }
@@ -286,7 +286,7 @@
 .dark .download-format-modal h3 { color: #f3f4f6; }
 .dark .download-format-option { background: #374151; color: #e5e7eb; }
 .dark .download-format-option:hover { background: #4b5563; }
-.dark .download-format-option.active { background: rgba(76,29,149,.3); color: var(--accent); }
+.dark .download-format-option.active { background: var(--accent-soft); color: var(--accent); }
 .dark .download-format-option small { color: #9ca3af; }
 .dark .download-format-option.active small { color: var(--accent); }
 .dark .download-format-cancel { color: #9ca3af; }
@@ -442,6 +442,6 @@
   .play-button { height: 42px; padding: 0 12px; border-radius: 999px; }
   .toolbar-divider { display: none; }
   .episode-player-padding { padding: 0; }
-  .current-cue-en { font-size: 18px; }
-  .current-cue-cn { font-size: 14px; }
+  .current-cue-en { font-size: var(--subtitle-font-size, 16px); }
+  .current-cue-cn { font-size: var(--subtitle-cn-font-size, 15px); }
 }

@@ -6,6 +6,47 @@ export const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75]
 export const PLAYER_STORAGE_KEYS = {
   studyMode: 'studyMode', playbackRate: 'bbEnglish_playbackRate',
   lastVisitedVideo: 'lastVisitedVideo', lastSentencePrefix: 'lastSentence_',
+  playerPrefs: 'echoclip_player_prefs',
+}
+
+export const PLAYER_PREFS_DEFAULTS = {
+  videoHidden: false,
+  videoLoop: false,
+  autoNext: true,
+  singleLoop: false,
+  pauseAtEnd: false,
+  showVocabMeanings: true,
+  subtitleFontSize: 16,
+  showTranscript: true,
+}
+
+export function readPlayerPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLAYER_STORAGE_KEYS.playerPrefs) || 'null')
+    if (!raw || typeof raw !== 'object') return { ...PLAYER_PREFS_DEFAULTS }
+    const fontSize = Number(raw.subtitleFontSize)
+    const videoLoop = Boolean(raw.videoLoop)
+    const singleLoop = Boolean(raw.singleLoop)
+    return {
+      videoHidden: Boolean(raw.videoHidden),
+      videoLoop,
+      autoNext: videoLoop ? false : (raw.autoNext === undefined ? PLAYER_PREFS_DEFAULTS.autoNext : Boolean(raw.autoNext)),
+      singleLoop,
+      pauseAtEnd: singleLoop ? false : Boolean(raw.pauseAtEnd),
+      showVocabMeanings: raw.showVocabMeanings === undefined ? PLAYER_PREFS_DEFAULTS.showVocabMeanings : Boolean(raw.showVocabMeanings),
+      subtitleFontSize: Number.isFinite(fontSize) ? Math.min(22, Math.max(12, Math.round(fontSize))) : PLAYER_PREFS_DEFAULTS.subtitleFontSize,
+      showTranscript: raw.showTranscript === undefined ? PLAYER_PREFS_DEFAULTS.showTranscript : Boolean(raw.showTranscript),
+    }
+  } catch {
+    return { ...PLAYER_PREFS_DEFAULTS }
+  }
+}
+
+export function writePlayerPrefs(prefs) {
+  try {
+    const next = { ...readPlayerPrefs(), ...prefs }
+    localStorage.setItem(PLAYER_STORAGE_KEYS.playerPrefs, JSON.stringify(next))
+  } catch {}
 }
 
 export function findActiveCueIndex(transcript, t) {

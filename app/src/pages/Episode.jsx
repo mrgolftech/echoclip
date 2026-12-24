@@ -7,8 +7,10 @@ import {
   adjacentCueIndex,
   findActiveCueIndex,
   formatPlaybackTime,
+  readPlayerPrefs,
   resolveLoopTarget,
   shouldPauseAtCueEnd,
+  writePlayerPrefs,
 } from '../lib/episode-player.js'
 import { Icon } from '../components/Icons.jsx'
 import {
@@ -109,12 +111,13 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [duration, setDuration] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [playbackRate, setPlaybackRate] = useState(readStoredPlaybackRate)
-  const [videoHidden, setVideoHidden] = useState(false)
-  const [videoLoop, setVideoLoop] = useState(false)
-  const [autoNext, setAutoNext] = useState(true)
-  const [singleLoop, setSingleLoop] = useState(false)
-  const [pauseAtEnd, setPauseAtEnd] = useState(false)
-  const [showVocabMeanings, setShowVocabMeanings] = useState(true)
+  const initialPrefs = useMemo(() => readPlayerPrefs(), [])
+  const [videoHidden, setVideoHidden] = useState(initialPrefs.videoHidden)
+  const [videoLoop, setVideoLoop] = useState(initialPrefs.videoLoop)
+  const [autoNext, setAutoNext] = useState(initialPrefs.autoNext)
+  const [singleLoop, setSingleLoop] = useState(initialPrefs.singleLoop)
+  const [pauseAtEnd, setPauseAtEnd] = useState(initialPrefs.pauseAtEnd)
+  const [showVocabMeanings, setShowVocabMeanings] = useState(initialPrefs.showVocabMeanings)
   const [abPoints, setAbPoints] = useState([])
   const abRangeRef = useRef(null)
   const lastSubtitleModeRef = useRef(MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? studyMode : 'dual')
@@ -123,8 +126,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [dictModal, setDictModal] = useState({ open: false, term: '', data: null, loading: false, error: '' })
   const [showSettings, setShowSettings] = useState(false)
   const [showDownloadOptions, setShowDownloadOptions] = useState(false)
-  const [subtitleFontSize, setSubtitleFontSize] = useState(16)
-  const [showTranscript, setShowTranscript] = useState(true)
+  const [subtitleFontSize, setSubtitleFontSize] = useState(initialPrefs.subtitleFontSize)
+  const [showTranscript, setShowTranscript] = useState(initialPrefs.showTranscript)
   const [showNoteSheet, setShowNoteSheet] = useState(false)
   const [noteTargetIndex, setNoteTargetIndex] = useState(null)
   const [noteContent, setNoteContent] = useState('')
@@ -165,6 +168,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const mediaRef = useRef(null)
   const hideControlsTimerRef = useRef(null)
+  const manualHideAtRef = useRef(0)
   const wordAudioRef = useRef(null)
   const playerContainerRef = useRef(null)
   const transcriptItemRefs = useRef(new Map())
@@ -313,6 +317,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode)
     if (MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode)) lastSubtitleModeRef.current = studyMode
   }, [studyMode])
+
+  useEffect(() => {
+    writePlayerPrefs({ videoHidden, videoLoop, autoNext, singleLoop, pauseAtEnd, showVocabMeanings, subtitleFontSize, showTranscript })
+  }, [autoNext, pauseAtEnd, showTranscript, showVocabMeanings, singleLoop, subtitleFontSize, videoHidden, videoLoop])
 
   useEffect(() => {
     if (!video?.id) return
@@ -560,20 +568,65 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     else clearHideControlsTimer()
   }, [clearHideControlsTimer, isPlaying, scheduleHideControls])
 
+  const hideControlsNow = useCallback(() => {
+    clearHideControlsTimer()
+    manualHideAtRef.current = Date.now()
+    setControlsVisible(false)
+  }, [clearHideControlsTimer])
+
   useEffect(() => {
-    if (isPlaying) scheduleHideControls(3000)
+    if (isPlaying && !showSettings) scheduleHideControls(3000)
     else { clearHideControlsTimer(); setControlsVisible(true) }
     return clearHideControlsTimer
-  }, [clearHideControlsTimer, isPlaying, scheduleHideControls])
+  }, [clearHideControlsTimer, isPlaying, scheduleHideControls, showSettings])
 
   const togglePlay = useCallback(() => { const m = mediaRef.current; if (m) { if (m.paused) playMedia(m); else m.pause() } }, [playMedia])
   const handleVideoSurfaceClick = useCallback(() => {
-    if (isPlaying && !controlsVisible) {
-      revealControls(true, 3000)
+    if (!isPlaying) {
+      togglePlay()
       return
     }
-    togglePlay()
-  }, [controlsVisible, isPlaying, revealControls, togglePlay])
+    if (controlsVisible) hideControlsNow()
+    else revealControls(true, 3000)
+  }, [controlsVisible, hideControlsNow, isPlaying, revealControls, togglePlay])
+
+  const toggleVideoLoop = useCallback(() => {
+    setVideoLoop((cur) => {
+      const next = !cur
+      if (next) setAutoNext(false)
+      return next
+    })
+  }, [])
+
+  const toggleAutoNext = useCallback(() => {
+    setAutoNext((cur) => {
+      const next = !cur
+      if (next) setVideoLoop(false)
+      return next
+    })
+  }, [])
+
+  const toggleSingleLoop = useCallback(() => {
+    setSingleLoop((cur) => {
+      const next = !cur
+      if (next) {
+        setPauseAtEnd(false)
+        if (abRangeRef.current || abPoints.length > 0) clearAbLoop()
+      }
+      return next
+    })
+  }, [abPoints.length, clearAbLoop])
+
+  const togglePauseAtEnd = useCallback(() => {
+    setPauseAtEnd((cur) => {
+      const next = !cur
+      if (next) {
+        setSingleLoop(false)
+        if (abRangeRef.current || abPoints.length > 0) clearAbLoop()
+      }
+      return next
+    })
+  }, [abPoints.length, clearAbLoop])
   const playCurrentCue = useCallback(() => seekToCue(currentCueIndex, true), [currentCueIndex, seekToCue])
 
   const downloadSubtitles = useCallback((format = 'dual') => {
@@ -830,6 +883,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     const range = a < now ? [a, now] : [now, a]
     abRangeRef.current = range
     setSingleLoop(false)
+    setPauseAtEnd(false)
     setAbPoints(range)
     if (m) {
       m.currentTime = range[0]
@@ -1104,7 +1158,15 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const sourceUrl = video.youtube_url || video.source_url || video.original_url || video.url
 
   return (
-    <div className="episode-page" style={{ '--mobile-player-width': mobilePlayerSize.width ? `${mobilePlayerSize.width}px` : '100%', '--mobile-player-height': mobilePlayerSize.height ? `${mobilePlayerSize.height}px` : 'calc(56.25vw + 42px)' }}>
+    <div
+      className="episode-page"
+      style={{
+        '--mobile-player-width': mobilePlayerSize.width ? `${mobilePlayerSize.width}px` : '100%',
+        '--mobile-player-height': mobilePlayerSize.height ? `${mobilePlayerSize.height}px` : 'calc(56.25vw + 42px)',
+        '--subtitle-font-size': `${subtitleFontSize}px`,
+        '--subtitle-cn-font-size': `${Math.max(11, subtitleFontSize - 1)}px`,
+      }}
+    >
       <header className="episode-header">
         <div className="episode-header-left">
           {demoMode
@@ -1138,7 +1200,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                   <div
                     className={`video-aspect${isPlaying && !controlsVisible ? ' controls-hidden' : ''}`}
                     onMouseMove={() => {
-                      if (isPlaying && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) revealControls(true, 3000)
+                      if (isPlaying && Date.now() - manualHideAtRef.current > 400 && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) revealControls(true, 3000)
                     }}
                     onMouseLeave={() => {
                       if (isPlaying && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) scheduleHideControls(800)
@@ -1228,8 +1290,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                 <span className="toolbar-divider" />
                 <div className="toolbar-group toolbar-loop-group">
                   <button type="button" className={`toolbar-button ${abPoints.length > 0 ? 'selected' : ''}`} onClick={markAbPoint} title={abPoints.length === 0 ? '设置 A 点开始 A/B 复读' : abPoints.length === 1 ? '设置 B 点开启复读' : '点击退出 A/B 复读'}><SvgIcon path={SVG_PATHS.ab} size={17} /><span>{abPoints.length === 0 ? 'A/B复读' : abPoints.length === 1 ? '设B点' : '退出A-B'}</span></button>
-                  <button type="button" className={`toolbar-button ${singleLoop ? 'selected' : ''}`} onClick={() => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop() }} title="单句循环"><SvgIcon path={SVG_PATHS.loop} size={17} viewBox="0 0 20 20" fill="currentColor" stroke="none" /><span>单句循环</span></button>
-                  <button type="button" className={`toolbar-button ${pauseAtEnd ? 'selected' : ''}`} onClick={() => setPauseAtEnd(!pauseAtEnd)} title="句尾停顿"><SvgIcon path={SVG_PATHS.pauseEnd} size={17} fill="currentColor" stroke="none" /><span>句尾停顿</span></button>
+                  <button type="button" className={`toolbar-button ${singleLoop ? 'selected' : ''}`} onClick={toggleSingleLoop} title="单句循环"><SvgIcon path={SVG_PATHS.loop} size={17} viewBox="0 0 20 20" fill="currentColor" stroke="none" /><span>单句循环</span></button>
+                  <button type="button" className={`toolbar-button ${pauseAtEnd ? 'selected' : ''}`} onClick={togglePauseAtEnd} title="句尾停顿"><SvgIcon path={SVG_PATHS.pauseEnd} size={17} fill="currentColor" stroke="none" /><span>句尾停顿</span></button>
                   <button type="button" className={`toolbar-button mobile-intensive-button ${studyMode === 'intensive' ? 'selected' : ''}`} onClick={toggleIntensiveMode} title={studyMode === 'intensive' ? '切回字幕' : '切换精讲'}><Icon name="headphones" size={17} /><span>{studyMode === 'intensive' ? '字幕' : '精讲'}</span></button>
                 </div>
                 <span className="toolbar-divider" />
@@ -1340,35 +1402,35 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       {showSettings && (
         <div className="settings-overlay" onClick={() => setShowSettings(false)}>
           <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="settings-panel-header"><h3>设置</h3><button type="button" aria-label="关闭设置" onClick={() => setShowSettings(false)}>×</button></div>
+            <div className="settings-panel-header"><h3>设置</h3><button type="button" data-native-back-close aria-label="关闭设置" onClick={() => setShowSettings(false)}>×</button></div>
             <div className="settings-panel-body">
               <div className="setting-section">
                 <span className="setting-label">字幕模式</span>
-                <div className="setting-btn-row">{SUBTITLE_MODE_MAP.map((m) => <button type="button" key={m.id} className={studyMode === m.id ? 'active' : ''} onClick={() => { setStudyMode(m.id); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null) }}>{m.label}</button>)}</div>
+                <div className="setting-btn-row">{SUBTITLE_MODE_MAP.map((m) => <button type="button" key={m.id} className={!shadowingMode && studyMode === m.id ? 'active' : ''} onClick={() => { setShadowingMode(false); setStudyMode(m.id); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null) }}>{m.label}</button>)}</div>
               </div>
               {[
-                ['视频循环', null, videoLoop, () => setVideoLoop(!videoLoop)],
-                ['顺序播放', '播完自动下一个', autoNext, () => setAutoNext(!autoNext)],
-                ['单句循环', null, singleLoop, () => { const next = !singleLoop; setSingleLoop(next); if (next && abPoints.length > 0) clearAbLoop() }],
-                ['句末暂停', '每句结束自动暂停', pauseAtEnd, () => setPauseAtEnd(!pauseAtEnd)],
-                ['画面字幕', null, !videoHidden, () => setVideoHidden(!videoHidden)],
-                ['重点词释义', '画面上显示当前句重点词的意思', showVocabMeanings, () => setShowVocabMeanings(!showVocabMeanings)],
+                ['视频循环', '单集播完自动重头循环', videoLoop, toggleVideoLoop],
+                ['顺序播放', '播完自动跳至下一期', autoNext, toggleAutoNext],
+                ['单句循环', '反复循环播放当前句子', singleLoop, toggleSingleLoop],
+                ['句末暂停', '每句结束自动暂停', pauseAtEnd, togglePauseAtEnd],
+                ['显示视频画面', '关闭后仅保留音频进入盲听模式', !videoHidden, () => setVideoHidden((v) => !v)],
+                ['重点词释义', '画面上显示当前句重点词的意思', showVocabMeanings, () => setShowVocabMeanings((v) => !v)],
               ].map(([label, desc, on, toggle]) => (
                 <div key={label} className={`setting-row${desc ? ' setting-row-description' : ''}`}>
                   {desc ? <div><span>{label}</span><small>{desc}</small></div> : <span>{label}</span>}
-                  <button type="button" aria-label={label} className={`toggle ${on ? 'on' : ''}`} onClick={toggle}><span className="toggle-dot" /></button>
+                  <button type="button" aria-label={label} aria-pressed={Boolean(on)} className={`toggle ${on ? 'on' : ''}`} onClick={toggle}><span className="toggle-dot" /></button>
                 </div>
               ))}
               <div className="setting-range-section">
                 <div className="setting-row"><span>字幕字体大小</span><span className="setting-value">{subtitleFontSize}px</span></div>
-                <input type="range" min="12" max="22" step="1" value={subtitleFontSize} onChange={(e) => setSubtitleFontSize(Number(e.target.value))} className="setting-range" />
+                <input type="range" min="12" max="22" step="1" aria-label="字幕字体大小" value={subtitleFontSize} onChange={(e) => setSubtitleFontSize(Number(e.target.value))} className="setting-range" />
                 <div className="setting-range-labels"><span>12px</span><span>22px</span></div>
               </div>
               <div className="setting-section">
                 <span className="setting-label">外观</span>
                 <div className="setting-btn-row">{[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([id, lbl]) => <button key={id} type="button" className={themeMode === id ? 'active' : ''} onClick={() => applyTheme(id)}>{lbl}</button>)}</div>
               </div>
-              <div className="setting-row"><span>下载字幕</span><button type="button" className="setting-download-btn" onClick={() => setShowDownloadOptions(true)}>下载</button></div>
+              <div className="setting-row"><span>下载字幕</span><button type="button" className="setting-download-btn" onClick={() => { setShowSettings(false); setShowDownloadOptions(true) }}>下载</button></div>
               {offlineSupported && !demoMode && (
                 <div className="setting-row setting-row-description">
                   <div>
@@ -1413,7 +1475,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                 <button key={fmt} type="button" className={`download-format-option${active ? ' active' : ''}`} onClick={() => downloadSubtitles(fmt)}><strong>{title}</strong><small>{sub}</small></button>
               ))}
             </div>
-            <button type="button" className="download-format-cancel" onClick={() => setShowDownloadOptions(false)}>取消</button>
+            <button type="button" data-native-back-close className="download-format-cancel" onClick={() => setShowDownloadOptions(false)}>取消</button>
           </div>
         </div>
       )}
