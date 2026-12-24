@@ -220,9 +220,11 @@ export default function SettingsDetail({ user, onUserUpdate }) {
                 <div>
                   <b>应用静态资源缓存</b>
                   <span>
-                    {webCacheStats.ready
-                      ? `已缓存 ${webCacheStats.fileCount || 0} 个文件（${formatBytes(webCacheStats.totalBytes)}）· 支持断网直接打开`
-                      : '首次联网加载后将自动缓存，断网可直接打开已缓存课程'}
+                    {webCacheStats.syncing
+                      ? `正在后台缓存应用静态资源（已缓存 ${webCacheStats.fileCount || 0} 个文件 · ${formatBytes(webCacheStats.totalBytes)}）…`
+                      : webCacheStats.ready
+                        ? `已缓存 ${webCacheStats.fileCount || 0} 个文件（${formatBytes(webCacheStats.totalBytes)}）· ${webCacheStats.manifestSynced ? '全站页面可断网秒开' : '已支持断网打开'}`
+                        : '首次联网加载后将自动缓存，断网可直接打开已缓存课程'}
                   </span>
                 </div>
                 {webCacheStats.totalBytes > 0 && (

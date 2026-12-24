@@ -1,4 +1,5 @@
 import { API_BASE, AUTH_TOKEN_KEY, AUTH_USER_KEY } from '../config/app-contract.js'
+import { isDeviceOffline } from '../lib/native.js'
 
 const GET_CACHE = new Map()
 const IN_FLIGHT = new Map()
@@ -27,10 +28,24 @@ async function request(path, options = {}, { cacheTtl = 0, invalidate } = {}) {
   }
 
   const run = (async () => {
-    const res = await fetch(API_BASE + path, {
-      ...options,
-      headers: { ...authHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
-    })
+    if (isDeviceOffline()) {
+      throw Object.assign(new Error('当前处于离线状态'), { offline: true })
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null
+    let res
+    try {
+      res = await fetch(API_BASE + path, {
+        ...options,
+        signal: options.signal || controller?.signal,
+        headers: { ...authHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+      })
+    } catch (err) {
+      if (err?.name === 'AbortError') throw Object.assign(new Error('网络请求超时，请检查网络连接'), { offline: true })
+      throw Object.assign(new Error('网络连接失败，请检查网络状态'), { offline: true })
+    } finally {
+      if (timer !== null) window.clearTimeout(timer)
+    }
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
       clearApiCache()

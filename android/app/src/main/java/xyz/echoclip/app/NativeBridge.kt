@@ -100,6 +100,9 @@ class NativeBridge(
     @JavascriptInterface
     fun clearWebAssetCache(): Boolean = webAssetCache.clearAll()
 
+    @JavascriptInterface
+    fun isOnline(): Boolean = webAssetCache.isNetworkAvailable()
+
     fun shutdown() {
         try {
             tts?.stop()

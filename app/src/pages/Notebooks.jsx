@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { enrichVocabItemsWithDict, findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import './Notebooks.css'
 
 export default function Notebooks() {
@@ -11,6 +12,7 @@ export default function Notebooks() {
   const [notebooks, setNotebooks] = useState([])
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [offlineError, setOfflineError] = useState(false)
   const [selected, setSelected] = useState(null)
   const [detail, setDetail] = useState(null)
   const [detailTab, setDetailTab] = useState('sentence')
@@ -61,6 +63,7 @@ export default function Notebooks() {
         const raw = unwrap(await api.getNotebooks())
         const list = Array.isArray(raw) ? raw : []
         if (!active) return
+        setOfflineError(false)
         const enriched = list.map((n) => ({
           ...n,
           vocabCount: n.vocabCount ?? n.vocab_count ?? 0,
@@ -83,7 +86,10 @@ export default function Notebooks() {
             return init
           })
         } else { setSelected(null); setDetail(null) }
-      } catch (e) { console.error('load notebooks error:', e) } finally { if (active) setLoading(false) }
+      } catch (e) {
+        if (active && (e?.offline || isDeviceOffline())) setOfflineError(true)
+        else console.error('load notebooks error:', e)
+      } finally { if (active) setLoading(false) }
     }
     load()
     window.addEventListener('focus', load)
@@ -162,6 +168,13 @@ export default function Notebooks() {
             : <button type="button" className="deck-hero-cta" onClick={() => openModal('create')}><Icon name="plus" size={15} /><span>新建复习本</span></button>}
         </div>
       </header>
+
+      {offlineError && (
+        <div className="offline-page-banner" role="status">
+          <span>当前处于离线模式，复习本需联网同步查看</span>
+          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+        </div>
+      )}
 
       <div className="deck-section-head"><h2>复习本（{notebooks.length}）</h2></div>
 

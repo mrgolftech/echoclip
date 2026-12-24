@@ -9,6 +9,14 @@ html.dark { --bg-primary: #0f0f0f; --bg-secondary: #161616; --bg-elevated: #2121
 .site-notice-close { flex-shrink: 0; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
 .site-notice-close:hover { background: var(--accent-soft); color: var(--accent); }
 .episode-app-main { min-height: 100vh; background: var(--bg-primary); }
+.route-fallback-card { max-width: 440px; margin: 56px auto; padding: 28px 22px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow); text-align: center; }
+.route-fallback-card h2 { margin: 0 0 8px; font-size: 18px; font-weight: 700; color: var(--text-primary); }
+.route-fallback-card p { margin: 0 0 20px; font-size: 13.5px; line-height: 1.6; color: var(--text-secondary); }
+.route-fallback-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.route-fallback-btn { padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-elevated); color: var(--text-primary); font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.route-fallback-btn.primary { border-color: transparent; background: var(--accent); color: #ffffff; }
+.offline-page-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); font-size: 13px; }
+.offline-page-banner a { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--accent); font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
 @media (max-width: 1024px) and (min-width: 768px) {
   .app-main { margin-left: var(--sidebar-collapsed-width); padding: 18px 20px 56px; }
 }

@@ -1,11 +1,11 @@
 // Copyright (c) 2026 mrgolftech / EchoClip STUDIO. All Rights Reserved. Non-Commercial Use Only (禁止商用).
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Component, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import Navbar from './components/Navbar'
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config/app-contract.js'
 import { appShellForPath, SIDEBAR_STORAGE_KEY } from './lib/navigation.js'
 import { applyTheme, getStoredTheme } from './lib/theme.js'
-import { notifyNativeAppReady } from './lib/native.js'
+import { isDeviceOffline, notifyNativeAppReady, supportsOfflineCache } from './lib/native.js'
 import api, { clearApiCache } from './services/api'
 import './App.css'
 
@@ -28,6 +28,34 @@ const Fallback = <div className="page-loading">加载中…</div>
 
 applyTheme(getStoredTheme(), { persist: false })
 
+class RouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false }
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children
+    const offline = isDeviceOffline()
+    const hasOffline = supportsOfflineCache()
+    return (
+      <div className="route-fallback-card" role="alert">
+        <h2>{offline ? '当前处于离线模式' : '页面加载遇到问题'}</h2>
+        <p>{offline ? '该页面需要联网后加载，你可以先浏览或播放已缓存的课程。' : '请检查网络状态后重试，或先返回首页继续使用。'}</p>
+        <div className="route-fallback-actions">
+          <Link to="/" className="route-fallback-btn primary" onClick={() => this.setState({ hasError: false })}>返回首页</Link>
+          {hasOffline && <Link to="/settings/offline" className="route-fallback-btn" onClick={() => this.setState({ hasError: false })}>已缓存课程</Link>}
+          <button type="button" className="route-fallback-btn" onClick={() => this.setState({ hasError: false })}>重试</button>
+        </div>
+      </div>
+    )
+  }
+}
+
 function SiteNoticeBanner() {
   const [notice, setNotice] = useState('')
   const [dismissed, setDismissed] = useState(() => sessionStorage.getItem('echoclip_dismissed_notice') || '')
@@ -49,12 +77,13 @@ function SiteNoticeBanner() {
 }
 
 function ProtectedLayout({ user, onLogout, onUserUpdate }) {
+  const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true')
   const toggle = useCallback(() => setCollapsed((c) => (localStorage.setItem(SIDEBAR_STORAGE_KEY, String(!c)), !c)), [])
   return (
     <div className={'app-shell ' + (collapsed ? 'sidebar-collapsed' : '')}>
       <Navbar user={user} collapsed={collapsed} onToggleCollapsed={toggle} onLogout={onLogout} />
-      <main className="app-main"><SiteNoticeBanner /><Suspense fallback={Fallback}><Routes>
+      <main className="app-main"><SiteNoticeBanner /><RouteErrorBoundary key={pathname}><Suspense fallback={Fallback}><Routes>
         <Route path="/" element={<Home />} />
         <Route path="/search" element={<Search />} />
         <Route path="/favorites" element={<Favorites />} />
@@ -65,7 +94,7 @@ function ProtectedLayout({ user, onLogout, onUserUpdate }) {
         <Route path="/settings/admin" element={<AdminPanel user={user} />} />
         <Route path="/settings/:section" element={<SettingsDetail user={user} onUserUpdate={onUserUpdate} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes></Suspense></main>
+      </Routes></Suspense></RouteErrorBoundary></main>
     </div>
   )
 }
@@ -102,7 +131,7 @@ export default function App() {
   if (activationRoute) return <Suspense fallback={Fallback}><Activate token={pathname.slice('/activate/'.length)} onActivated={handleLogin} /></Suspense>
   if (pathname === '/login') return authenticated ? <Navigate to="/" replace /> : <Suspense fallback={Fallback}><Login onLogin={handleLogin} /></Suspense>
   if (appShellForPath(pathname) === 'episode') {
-    return <main className="episode-app-main"><Suspense fallback={Fallback}><Routes><Route path="/episode/:episode" element={<Episode />} /></Routes></Suspense></main>
+    return <main className="episode-app-main"><RouteErrorBoundary key={pathname}><Suspense fallback={Fallback}><Routes><Route path="/episode/:episode" element={<Episode />} /></Routes></Suspense></RouteErrorBoundary></main>
   }
   return <ProtectedLayout user={user} onLogout={handleLogout} onUserUpdate={handleUserUpdate} />
 }

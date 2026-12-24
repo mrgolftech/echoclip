@@ -29,6 +29,9 @@ class WebAssetCache(
     private val bgExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ec-web-cache").apply { isDaemon = true }
     }
+    private val dlPool = Executors.newFixedThreadPool(6) { r ->
+        Thread(r, "ec-web-dl").apply { isDaemon = true }
+    }
     private val syncing = AtomicBoolean(false)
     private val metaLock = Any()
 
@@ -83,11 +86,20 @@ class WebAssetCache(
             path.startsWith("/icon-")
     }
 
-    private fun isNetworkAvailable(): Boolean {
+    fun isNetworkAvailable(): Boolean {
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val net = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(net) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    fun ensurePrewarmed() {
+        if (!isNetworkAvailable()) return
+        val hasCached = indexFile.exists() && indexFile.length() > 0L
+        val meta = readMeta()
+        if (!hasCached || !meta.optBoolean("manifestSynced", false)) {
+            scheduleManifestSync(forcePublic = !hasCached, alsoRefreshIndex = !hasCached)
+        }
     }
 
     private fun handleIndexHtml(): WebResourceResponse? {
@@ -100,8 +112,8 @@ class WebAssetCache(
         var conn: HttpURLConnection? = null
         try {
             conn = (URL("$origin/").openConnection() as HttpURLConnection).apply {
-                connectTimeout = if (hasCached) 2500 else 8000
-                readTimeout = if (hasCached) 3000 else 10000
+                connectTimeout = if (hasCached) 1200 else 6000
+                readTimeout = if (hasCached) 1500 else 8000
                 instanceFollowRedirects = true
                 useCaches = false
                 setRequestProperty("User-Agent", "EchoClipAndroid/${BuildConfig.VERSION_NAME}")
@@ -149,15 +161,45 @@ class WebAssetCache(
         }
     }
 
-    private fun scheduleManifestSync(forcePublic: Boolean) {
+    private fun scheduleManifestSync(forcePublic: Boolean, alsoRefreshIndex: Boolean = false) {
         if (!syncing.compareAndSet(false, true)) return
         bgExecutor.execute {
             try {
+                if (alsoRefreshIndex && (!indexFile.exists() || indexFile.length() <= 0L)) {
+                    downloadIndexQuietly()
+                }
                 syncFromManifest(forcePublic)
             } catch (_: Throwable) {
             } finally {
                 syncing.set(false)
             }
+        }
+    }
+
+    private fun downloadIndexQuietly() {
+        if (!isNetworkAvailable()) return
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("$origin/").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                useCaches = false
+                setRequestProperty("User-Agent", "EchoClipAndroid/${BuildConfig.VERSION_NAME}")
+            }
+            if (conn.responseCode != 200) return
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).lowercase()
+            if (head.contains("<!doctype html") || head.contains("<html")) {
+                writeAtomic(indexFile, bytes)
+                val meta = readMeta()
+                meta.put("etag", conn.getHeaderField("ETag").orEmpty())
+                meta.put("updatedAt", System.currentTimeMillis())
+                writeMeta(meta)
+            }
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -168,8 +210,8 @@ class WebAssetCache(
         val json = runCatching { JSONObject(manifestFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return
 
         val keepAssetPaths = HashSet<String>()
+        val jobs = ArrayList<Pair<String, File>>()
         val assetsArr = json.optJSONArray("assets") ?: JSONArray()
-        var allOk = true
         for (i in 0 until assetsArr.length()) {
             val raw = assetsArr.optString(i).trim()
             if (!raw.startsWith("/assets/")) continue
@@ -177,7 +219,7 @@ class WebAssetCache(
             keepAssetPaths.add(cleanPath)
             val file = safeLocalFile(cleanPath) ?: continue
             if (!file.exists() || file.length() <= 0L) {
-                if (!downloadToFile("$origin$raw", file, 5000, 12000)) allOk = false
+                jobs.add("$origin$raw" to file)
             }
         }
 
@@ -188,12 +230,24 @@ class WebAssetCache(
             val cleanPath = raw.substringBefore('?')
             val file = safeLocalFile(cleanPath) ?: continue
             if (forcePublic || !file.exists() || file.length() <= 0L) {
-                if (!downloadToFile("$origin$raw", file, 5000, 10000)) allOk = false
+                jobs.add("$origin$raw" to file)
             }
         }
 
+        val allOk = AtomicBoolean(true)
+        if (jobs.isNotEmpty()) {
+            val futures = jobs.map { (url, file) ->
+                dlPool.submit {
+                    if (!isNetworkAvailable() || !downloadToFile(url, file, 5000, 10000)) {
+                        allOk.set(false)
+                    }
+                }
+            }
+            futures.forEach { f -> runCatching { f.get() }.onFailure { allOk.set(false) } }
+        }
+
         // Prune obsolete hashed assets from previous builds once all new assets succeeded
-        if (allOk && keepAssetPaths.isNotEmpty()) {
+        if (allOk.get() && keepAssetPaths.isNotEmpty()) {
             val assetsDir = File(filesDir, "assets")
             assetsDir.listFiles()?.forEach { f ->
                 if (f.isFile && !f.name.endsWith(".tmp") && "/assets/${f.name}" !in keepAssetPaths) {
@@ -203,6 +257,7 @@ class WebAssetCache(
             val meta = readMeta()
             meta.put("manifestSynced", true)
             meta.put("manifestVersion", json.optString("version", ""))
+            meta.put("expectedCount", keepAssetPaths.size + pubArr.length() + 1)
             writeMeta(meta)
         }
     }
@@ -307,10 +362,13 @@ class WebAssetCache(
             }
         }
         walk(rootDir)
+        val meta = readMeta()
         return JSONObject().apply {
             put("fileCount", count)
             put("totalBytes", total)
             put("ready", indexFile.exists() && indexFile.length() > 0L)
+            put("manifestSynced", meta.optBoolean("manifestSynced", false))
+            put("syncing", syncing.get())
         }
     }
 
@@ -324,5 +382,6 @@ class WebAssetCache(
 
     fun shutdown() {
         bgExecutor.shutdownNow()
+        dlPool.shutdownNow()
     }
 }

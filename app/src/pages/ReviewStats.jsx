@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons'
 import { unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import './ReviewStats.css'
 
 function formatDayLabel(dateStr, index, totalDays) {
@@ -17,13 +18,14 @@ export default function ReviewStats() {
   const [rangeDays, setRangeDays] = useState(7)
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [offlineError, setOfflineError] = useState(false)
 
   useEffect(() => {
     let active = true
     setLoading(true)
     api.getStats(rangeDays)
-      .then((res) => { if (active) setStats(unwrap(res, null)) })
-      .catch(() => { if (active) setStats(null) })
+      .then((res) => { if (active) { setOfflineError(false); setStats(unwrap(res, null)) } })
+      .catch((err) => { if (active) { setStats(null); if (err?.offline || isDeviceOffline()) setOfflineError(true) } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [rangeDays])
@@ -59,6 +61,12 @@ export default function ReviewStats() {
   return (
     <section className="rs-page">
       <Link to="/settings" className="rs-back"><Icon name="arrowLeft" size={16} /><span>返回设置</span></Link>
+      {offlineError && (
+        <div className="offline-page-banner" role="status">
+          <span>当前处于离线模式，学习统计需联网同步查看</span>
+          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+        </div>
+      )}
       <header className="rs-header">
         <div><h1>学习统计</h1><p>汇总课程精听进度、词句收藏与间隔复习数据</p></div>
         <div className="rs-range-tabs" role="tablist" aria-label="统计周期">

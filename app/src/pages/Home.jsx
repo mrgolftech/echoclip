@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { unwrap } from '../lib/media-utils.js'
-import { listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
+import { isDeviceOffline, listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
 import './Home.css'
 
 const categories = ['全部', '成长', '日常', '职场', '旅行', '美食', '文化', '健康', '科技', '时尚', '娱乐']
@@ -127,7 +127,7 @@ export default function Home() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    if (offlineSupported && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (offlineSupported && isDeviceOffline()) {
       const cachedList = buildOfflineVideos()
       setOfflineMode(true)
       setVideos(cachedList)

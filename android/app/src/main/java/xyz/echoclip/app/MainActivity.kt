@@ -20,6 +20,8 @@ import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -197,6 +199,14 @@ class MainActivity : AppCompatActivity() {
             context = this,
             appUrl = BuildConfig.APP_URL,
         )
+        runCatching {
+            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                    return webAssetCache.intercept(request)
+                }
+            })
+        }
+        webAssetCache.ensurePrewarmed()
         offlineManager = OfflineMediaManager(
             context = this,
             appUrl = BuildConfig.APP_URL,

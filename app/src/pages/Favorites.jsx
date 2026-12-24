@@ -4,6 +4,7 @@ import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { BRAND } from '../config/brand.js'
 import { findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import './Favorites.css'
 
 function processData(favorites, vMap, tMap, vcbMap) {
@@ -34,6 +35,7 @@ export default function Favorites() {
   const [raw, setRaw] = useState([])
   const [videoMap, setVideoMap] = useState({})
   const [loading, setLoading] = useState(true)
+  const [offlineError, setOfflineError] = useState(false)
   const [notebooks, setNotebooks] = useState([])
   const [notebooksLoading, setNotebooksLoading] = useState(false)
   const [notebookTarget, setNotebookTarget] = useState(null)
@@ -48,9 +50,12 @@ export default function Favorites() {
         const favs = unwrap(await api.getFavorites())
         const list = Array.isArray(favs) ? favs : favs?.favorites || []
         if (cancelled) return
+        setOfflineError(false)
         setRaw(list)
         const maps = await loadVideoLookupMaps(list.map((f) => f.video_id))
         if (!cancelled) setVideoMap({ v: maps.vMap, t: maps.tMap, vcb: maps.vcbMap })
+      } catch (err) {
+        if (!cancelled && (err?.offline || isDeviceOffline())) setOfflineError(true)
       } finally { if (!cancelled) setLoading(false) }
     })()
     return () => { cancelled = true }
@@ -118,6 +123,13 @@ export default function Favorites() {
           {keyword && <button type="button" className="lib-filter-clear" aria-label="清空筛选" onClick={() => setKeyword('')}><Icon name="x" size={14} /></button>}
         </div>
       </header>
+
+      {offlineError && (
+        <div className="offline-page-banner" role="status">
+          <span>当前处于离线模式，收藏列表需联网查看</span>
+          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+        </div>
+      )}
 
       <div className="lib-toolbar"><div className="lib-segmented" role="tablist" aria-label="收藏分类">
         {tabMeta.map(({ id, label, icon, count }) => (

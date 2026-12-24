@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import {
@@ -25,6 +25,7 @@ import {
   formatBytes,
   getOfflineEpisodeData,
   getOfflineEpisodeStatus,
+  isDeviceOffline,
   saveOfflineEpisodeData,
   startOfflineDownload,
   subscribeOfflineEvents,
@@ -34,9 +35,8 @@ import { Icon } from '../components/Icons.jsx'
 import { PlayerIcon } from '../components/episode/EpisodeIcons.jsx'
 import { CueProgressBar, PlayerProgressBar, PlayerToolbar } from '../components/episode/PlayerControls.jsx'
 import { ActiveCueWords, ClozeCue, RecordingControls, TranscriptPanel } from '../components/episode/TranscriptPanel.jsx'
+import EpisodeOverlays from '../components/episode/EpisodeModals.jsx'
 import './Episode.css'
-
-const EpisodeOverlays = lazy(() => import('../components/episode/EpisodeModals.jsx'))
 
 const HUES = ['purple', 'orange', 'blue', 'green']
 const transcriptOf = (v) => (Array.isArray(v?.transcript) ? v.transcript : [])
@@ -250,18 +250,26 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setSentenceFavoriteIds({}); setIsVideoFavorite(false); setVideoFavoriteId(null); setIsVideoStudied(false)
     setIsInNotebook(false); setNbModal((m) => ({ ...m, open: false, target: null, message: null, name: '' }))
     setRecordingIndex(null); previousTimeRef.current = 0
-    const tryOfflineData = () => {
-      if (!offlineSupported || demoMode) return false
-      const offlineData = getOfflineEpisodeData(resolvedEpisode)
-      if (!offlineData) return false
-      if (active) {
-        setVideo(offlineData)
-        setActionMessage('当前离线 · 已加载本地缓存')
-        window.setTimeout(() => setActionMessage(''), 2000)
+    const offlineData = offlineSupported && !demoMode ? getOfflineEpisodeData(resolvedEpisode) : null
+    const offlineNow = isDeviceOffline()
+    if (offlineData) {
+      setVideo(offlineData)
+      setLoading(false)
+      if (offlineNow) {
+        setActionMessage('当前离线 · 正在播放本地缓存')
+        window.setTimeout(() => setActionMessage(''), 1800)
+        return () => { active = false }
       }
-      return true
+      // Online: refresh episode metadata silently in background without blocking local playback
+      api.getVideoByEpisode(resolvedEpisode)
+        .then((r) => {
+          if (!active || !r?.success || !r.data) return
+          if (r.data.episode) saveOfflineEpisodeData(r.data.episode, r.data, r.data.cover || '')
+        })
+        .catch(() => {})
+      return () => { active = false }
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false && tryOfflineData()) {
+    if (offlineNow) {
       setLoading(false)
       return () => { active = false }
     }
@@ -276,9 +284,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
           }
         }
       })
-      .catch((err) => {
-        if (!tryOfflineData()) console.error('Failed to load video:', err)
-      })
+      .catch((err) => console.error('Failed to load video:', err))
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [cancelPendingRestore, clock, demoMode, offlineSupported, resolvedEpisode])
@@ -439,7 +445,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const candidateLocalMediaUrl = useMemo(() => {
     if (!offlineSupported || demoMode || !video?.episode) return ''
     if (syncedOfflineStatus?.status !== 'cached' || !syncedOfflineStatus.localUrl) return ''
-    if (typeof navigator !== 'undefined' && navigator.onLine !== false && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
+    if (!isDeviceOffline() && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
     return syncedOfflineStatus.localUrl
   }, [demoMode, offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
 
@@ -846,7 +852,16 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [video?.id])
 
   if (loading) return <div className="episode-state">加载中…</div>
-  if (!video) return <div className="episode-state"><h2>第 {resolvedEpisode} 期不存在</h2>{!demoMode && <Link to="/">返回首页</Link>}</div>
+  if (!video) {
+    const offlineMissing = isDeviceOffline()
+    return (
+      <div className="episode-state">
+        <h2>{offlineMissing ? `第 ${resolvedEpisode} 期尚未完成离线缓存` : `第 ${resolvedEpisode} 期不存在`}</h2>
+        {offlineMissing && <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '8px 0 16px' }}>请联网后打开一次本集以补齐离线字幕，或返回播放其他已缓存课程。</p>}
+        {!demoMode && <Link to="/">返回首页</Link>}
+      </div>
+    )
+  }
 
   const badgeVocab = showVocabMeanings ? (parsedCues[currentCueIndex]?.badgeVocab || []) : []
   const mobilePrimaryMode = (!shadowingMode && MOBILE_PRIMARY_MODES.find((m) => m.id === studyMode)) || { id: 'subtitle', label: '字幕' }
@@ -926,7 +941,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       onError={(e) => {
                         if (!activeLocalMediaUrl) return
                         const code = e.currentTarget?.error?.code || 0
-                        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                        if (isDeviceOffline()) {
                           showActionMessage(`本地缓存读取失败（code=${code}）`)
                           return
                         }
@@ -1065,37 +1080,35 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       {actionMessage && <div className="action-toast" role="status">{actionMessage}</div>}
 
       {(showSettings || showDownloadOptions || nbModal.open || showNoteSheet || dictModal.open) && (
-        <Suspense fallback={null}>
-          <EpisodeOverlays
-            settings={{
-              open: showSettings, onClose: () => setShowSettings(false), shadowingMode, studyMode,
-              onSelectSubtitleMode: handleSelectSubtitleMode, videoLoop, autoNext, singleLoop, pauseAtEnd, videoHidden, showVocabMeanings,
-              onToggleVideoLoop: toggleVideoLoop, onToggleAutoNext: toggleAutoNext, onToggleSingleLoop: toggleSingleLoop, onTogglePauseAtEnd: togglePauseAtEnd,
-              onToggleVideoHidden: () => setVideoHidden((v) => !v), onToggleVocabMeanings: () => setShowVocabMeanings((v) => !v),
-              subtitleFontSize, onChangeFontSize: setSubtitleFontSize, themeMode,
-              onOpenDownload: () => { setShowSettings(false); setShowDownloadOptions(true) },
-              offlineSupported, demoMode, offlineStatus: syncedOfflineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
-              author: video.author, sourceUrl, onSelectAuthor: () => { setShowSettings(false); navigate(`/?author=${encodeURIComponent(video.author)}`) },
-            }}
-            download={{ open: showDownloadOptions, onClose: () => setShowDownloadOptions(false), onDownload: downloadSubtitles }}
-            notebook={{
-              open: nbModal.open, target: nbModal.target, notebooks: nbModal.list, loading: nbModal.loading,
-              name: nbModal.name, onNameChange: (name) => setNbModal((m) => ({ ...m, name })),
-              creating: nbModal.creating, addingId: nbModal.addingId, message: nbModal.message,
-              onClose: closeNotebookModal, onCreateAndAdd: createNotebookAndAdd, onAdd: addToNotebook,
-            }}
-            note={{
-              open: showNoteSheet, cue: noteCue, content: noteContent, onContentChange: setNoteContent,
-              hasExisting: noteTargetIndex !== null && Boolean(notes[noteTargetIndex]), saving: noteSaving,
-              onClose: closeNoteSheet, onSave: saveNote, onDelete: deleteNote,
-            }}
-            dict={{
-              open: dictModal.open, term: dictModal.term, data: dictModal.data, loading: dictModal.loading, error: dictModal.error,
-              onClose: () => setDictModal((m) => ({ ...m, open: false })), onPlayAudio: playWordAudio,
-              onAddNotebook: (word) => openNotebookModal('vocab', word, video?.id),
-            }}
-          />
-        </Suspense>
+        <EpisodeOverlays
+          settings={{
+            open: showSettings, onClose: () => setShowSettings(false), shadowingMode, studyMode,
+            onSelectSubtitleMode: handleSelectSubtitleMode, videoLoop, autoNext, singleLoop, pauseAtEnd, videoHidden, showVocabMeanings,
+            onToggleVideoLoop: toggleVideoLoop, onToggleAutoNext: toggleAutoNext, onToggleSingleLoop: toggleSingleLoop, onTogglePauseAtEnd: togglePauseAtEnd,
+            onToggleVideoHidden: () => setVideoHidden((v) => !v), onToggleVocabMeanings: () => setShowVocabMeanings((v) => !v),
+            subtitleFontSize, onChangeFontSize: setSubtitleFontSize, themeMode,
+            onOpenDownload: () => { setShowSettings(false); setShowDownloadOptions(true) },
+            offlineSupported, demoMode, offlineStatus: syncedOfflineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
+            author: video.author, sourceUrl, onSelectAuthor: () => { setShowSettings(false); navigate(`/?author=${encodeURIComponent(video.author)}`) },
+          }}
+          download={{ open: showDownloadOptions, onClose: () => setShowDownloadOptions(false), onDownload: downloadSubtitles }}
+          notebook={{
+            open: nbModal.open, target: nbModal.target, notebooks: nbModal.list, loading: nbModal.loading,
+            name: nbModal.name, onNameChange: (name) => setNbModal((m) => ({ ...m, name })),
+            creating: nbModal.creating, addingId: nbModal.addingId, message: nbModal.message,
+            onClose: closeNotebookModal, onCreateAndAdd: createNotebookAndAdd, onAdd: addToNotebook,
+          }}
+          note={{
+            open: showNoteSheet, cue: noteCue, content: noteContent, onContentChange: setNoteContent,
+            hasExisting: noteTargetIndex !== null && Boolean(notes[noteTargetIndex]), saving: noteSaving,
+            onClose: closeNoteSheet, onSave: saveNote, onDelete: deleteNote,
+          }}
+          dict={{
+            open: dictModal.open, term: dictModal.term, data: dictModal.data, loading: dictModal.loading, error: dictModal.error,
+            onClose: () => setDictModal((m) => ({ ...m, open: false })), onPlayAudio: playWordAudio,
+            onAddNotebook: (word) => openNotebookModal('vocab', word, video?.id),
+          }}
+        />
       )}
     </div>
   )

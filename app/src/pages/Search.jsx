@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { escapeRegex, unwrap } from '../lib/media-utils.js'
 import { formatPlaybackTime } from '../lib/episode-player.js'
+import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import './Search.css'
 
 function highlightText(text, term) {
@@ -18,6 +19,7 @@ export default function Search() {
   const [query, setQuery] = useState(params.get('q') || '')
   const [result, setResult] = useState({ items: [], total: 0, videoCount: 0 })
   const [loading, setLoading] = useState(false)
+  const [offlineError, setOfflineError] = useState(() => isDeviceOffline())
 
   useEffect(() => {
     const term = params.get('q') || ''
@@ -27,11 +29,16 @@ export default function Search() {
     setLoading(true)
     api.search(term).then((raw) => {
       if (!active) return
+      setOfflineError(false)
       const r = unwrap(raw, {})
       const items = r.results || r.items || []
       setResult({ items, total: r.total_hits || r.total || items.length, videoCount: r.video_count || items.length })
-    }).catch(() => { if (active) setResult({ items: [], total: 0, videoCount: 0 }) })
-      .finally(() => { if (active) setLoading(false) })
+    }).catch((err) => {
+      if (active) {
+        setResult({ items: [], total: 0, videoCount: 0 })
+        if (err?.offline || isDeviceOffline()) setOfflineError(true)
+      }
+    }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [params])
 
@@ -46,6 +53,12 @@ export default function Search() {
         {query && <button type="button" className="search-clear" aria-label="清空" onClick={clearSearch}>×</button>}
         <button className="search-btn" type="submit">搜索</button>
       </form>
+      {offlineError && (
+        <div className="offline-page-banner" role="status">
+          <span>当前处于离线模式，全库字幕搜索需联网使用</span>
+          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+        </div>
+      )}
       {activeQuery && <p className="results-count">{loading ? '搜索中…' : '找到 ' + result.total + ' 条字幕 · ' + result.videoCount + ' 个视频'}</p>}
       {!loading && result.items.length > 0 && (
         <div className="results-list">{result.items.map((item) => (

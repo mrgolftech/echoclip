@@ -5,6 +5,16 @@ export function isNativeApp() {
   return Boolean(window.EchoClipNative) || /EchoClipAndroid\//.test(navigator.userAgent || '')
 }
 
+export function isDeviceOffline() {
+  if (typeof window === 'undefined') return false
+  try {
+    if (typeof window.EchoClipNative?.isOnline === 'function') {
+      return !window.EchoClipNative.isOnline()
+    }
+  } catch {}
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
 export function syncNativeTheme(isDark, mode) {
   try {
     if (typeof window.EchoClipNative?.setThemeMode === 'function') {
