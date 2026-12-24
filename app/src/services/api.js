@@ -90,6 +90,7 @@ const api = {
     DICT_CACHE.set(key, res)
     return res
   },
+  lookupWords: (words, detail = false) => request('/api/dict/words', json('POST', { words, detail })),
   getDictAudioUrl: (word, accent = 'us') => API_BASE + '/api/dict/audio?word=' + encodeURIComponent(word) + '&accent=' + encodeURIComponent(accent),
   login: (phone, password, deviceId, deviceName) => request('/api/auth/login', json('POST', { phone, password, deviceId, deviceName }), { invalidate: '/api/user/' }),
   register: ({ code, phone, password, nickname, deviceId, deviceName }) => request('/api/auth/register', json('POST', { code, phone, password, nickname, deviceId, deviceName }), { invalidate: '/api/user/' }),

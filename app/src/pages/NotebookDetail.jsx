@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import { escapeRegex, loadVideoLookupMaps, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { enrichVocabItemsWithDict, escapeRegex, findVocabEntry, loadVideoLookupMaps, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './NotebookDetail.css'
 
 const FALLBACK_MEANINGS = [
@@ -49,6 +49,7 @@ const buildOptions = (ans, distractors, fallback) =>
   shuffle([ans, ...shuffle([...new Set([...distractors, ...fallback])].filter((d) => d && d !== ans)).slice(0, 3)])
 
 const getVocabMode = (item) => {
+  if (!item.meaning) return 'learn'
   const lv = item.reviewState?.familiarity_level
   return lv == null ? 'learn' : lv <= 1 ? 'mcq' : lv <= 3 ? 'cloze' : 'spell'
 }
@@ -73,6 +74,7 @@ export default function NotebookDetail() {
   const [playingClip, setPlayingClip] = useState(false)
   const knownCount = useRef(0)
   const unknownCount = useRef(0)
+  const advancingRef = useRef(false)
   const clipAudioRef = useRef(null)
   const clipTimerRef = useRef(null)
 
@@ -86,7 +88,7 @@ export default function NotebookDetail() {
 
   const loadSession = useCallback(async () => {
     setLoading(true); setFinished(false); setIndex(0); setRevealed(false)
-    knownCount.current = 0; unknownCount.current = 0
+    knownCount.current = 0; unknownCount.current = 0; advancingRef.current = false
     try {
       const [itemsRes, rsRes] = await Promise.all([
         api.getNotebookItems(notebookId),
@@ -117,7 +119,7 @@ export default function NotebookDetail() {
             episode: v?.episode || 0, title: v?.title || '', videoId: i.video_id,
           }
         }
-        const vb = vcbMaps[i.video_id]?.[itemId] || {}
+        const vb = findVocabEntry(vcbMaps, i.video_id, i.item_id) || {}
         const word = vb.word || itemId.replace(/^v:/, '') || ''
         return {
           id: i.id, itemType: 'vocab', vocabId: i.item_id, word,
@@ -128,7 +130,8 @@ export default function NotebookDetail() {
           reviewState: rsMap[i.item_id] || null,
         }
       }).filter((i) => (type === 'sentence' ? i.en : i.word))
-      setItems(enriched)
+      const finalItems = type === 'vocab' ? await enrichVocabItemsWithDict(enriched) : enriched
+      setItems(finalItems)
     } catch (e) { console.error('load review error:', e) } finally { setLoading(false) }
   }, [notebookId, type])
 
@@ -163,7 +166,8 @@ export default function NotebookDetail() {
   }, [playingClip, stopClip])
 
   const handleResult = useCallback(async (known) => {
-    if (!current) return
+    if (!current || advancingRef.current) return
+    advancingRef.current = true
     if (known) knownCount.current += 1; else unknownCount.current += 1
     const isVocab = current.itemType === 'vocab'
     try {
@@ -175,6 +179,7 @@ export default function NotebookDetail() {
     } catch {}
     setTimeout(() => {
       stopClip()
+      advancingRef.current = false
       if (isLast) setFinished(true)
       else { setRevealed(false); setIndex((i) => Math.min(i + 1, total - 1)) }
     }, isVocab ? (known ? 550 : 380) : 260)

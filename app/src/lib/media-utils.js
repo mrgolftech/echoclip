@@ -21,12 +21,77 @@ export async function loadVideoLookupMaps(videoIds) {
       tMap[key] = tm
     }
     if (v.vocab) {
-      const vm = Object.fromEntries(v.vocab.map((vb, idx) => [(vb.id || '').startsWith('v:') ? vb.id : 'v:' + (vb.id || ''), { ...vb, _index: idx }]))
+      const vm = {}
+      v.vocab.forEach((vb, idx) => {
+        const entry = { ...vb, _index: idx }
+        const rawId = String(vb.id || '').trim()
+        if (rawId) {
+          const prefixed = rawId.startsWith('v:') ? rawId : 'v:' + rawId
+          const bare = rawId.replace(/^v:/i, '')
+          vm[prefixed] = entry
+          vm[prefixed.toLowerCase()] = entry
+          vm[bare] = entry
+          vm[bare.toLowerCase()] = entry
+        }
+        const w = String(vb.word || '').trim().toLowerCase()
+        if (w) {
+          vm[w] = entry
+          vm['v:' + w] = entry
+          vm['v:' + w.replace(/\s+/g, '-')] = entry
+        }
+      })
       vcbMap[vid] = vm
       vcbMap[key] = vm
     }
   })))
   return { vMap, tMap, vcbMap }
+}
+
+export function findVocabEntry(vcbMaps, videoId, rawItemId) {
+  const map = vcbMaps?.[videoId]
+  if (!map || !rawItemId) return null
+  const id = stripItemPrefix(rawItemId).trim()
+  if (!id) return null
+  const lower = id.toLowerCase()
+  const bare = lower.replace(/^v:/, '')
+  return (
+    map[id] ||
+    map[lower] ||
+    map['v:' + bare] ||
+    map['v:' + bare.replace(/\s+/g, '-')] ||
+    map[bare] ||
+    map[bare.replace(/-/g, ' ')] ||
+    null
+  )
+}
+
+export async function enrichVocabItemsWithDict(items) {
+  if (!Array.isArray(items) || !items.length) return items
+  const missingWords = [...new Set(items.filter((it) => it?.word && !it.meaning).map((it) => String(it.word).trim()).filter(Boolean))]
+  if (!missingWords.length) return items
+  try {
+    const res = await api.lookupWords(missingWords.slice(0, 200), false)
+    const list = unwrap(res, [])
+    if (!Array.isArray(list) || !list.length) return items
+    const dictMap = new Map()
+    for (const d of list) {
+      if (!d || d.error || !d.word) continue
+      dictMap.set(String(d.word).trim().toLowerCase(), d)
+    }
+    return items.map((it) => {
+      if (!it?.word || it.meaning) return it
+      const d = dictMap.get(String(it.word).trim().toLowerCase())
+      if (!d) return it
+      const meaning = d.translation || d.definition || ''
+      const phonetic = it.phonetic || d.phonetic_us || d.phonetic_uk || ''
+      const examples = Array.isArray(it.examples) && it.examples.length
+        ? it.examples
+        : (d.example_en ? [{ en: d.example_en, cn: d.example_zh || '' }] : [])
+      return { ...it, meaning, phonetic, type: it.type || d.pos || '', examples }
+    })
+  } catch {
+    return items
+  }
 }
 
 export function speakText(text, rate = 0.92) {

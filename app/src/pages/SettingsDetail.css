@@ -2,7 +2,7 @@
 .back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 16px; color: var(--text-muted); text-decoration: none; font-size: 14px; }
 .back:hover { color: var(--accent); }
 .settings-detail h1 { margin: 0 0 20px; color: var(--text-primary); font-size: 26px; font-weight: 700; }
-.settings-card { padding: 20px; margin-bottom: 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: var(--shadow); }
+.settings-card { min-width: 0; max-width: 100%; padding: 20px; margin-bottom: 14px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: var(--shadow); }
 .field-label { display: block; margin-bottom: 10px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .settings-card input, .settings-card textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--input-border); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); outline-color: var(--accent); font-size: 14px; }
 .settings-card input::placeholder, .settings-card textarea::placeholder { color: var(--text-muted); }

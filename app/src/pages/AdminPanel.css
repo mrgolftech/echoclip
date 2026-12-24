@@ -44,19 +44,20 @@
 .admin-filter-btn { height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-elevated); color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .admin-filter-btn.active { border-color: var(--accent); background: var(--accent-light); color: var(--accent); }
 .admin-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.admin-row-card { min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.admin-row-card { min-width: 0; max-width: 100%; padding: 14px 16px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border-color); overflow-wrap: anywhere; }
 .admin-row-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .admin-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 14.5px; font-weight: 700; color: var(--text-primary); }
 .admin-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; background: var(--bg-elevated); color: var(--text-secondary); }
 .admin-badge.is-admin { background: var(--accent-light); color: var(--accent); }
 .admin-badge.is-ok { background: var(--success-bg); color: var(--success-text); }
 .admin-badge.is-danger { background: var(--danger-bg); color: var(--danger); }
-.admin-meta-grid { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+.admin-meta-grid { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--text-secondary); line-height: 1.6; min-width: 0; }
+.admin-meta-grid > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 .admin-meta-grid b { color: var(--text-primary); font-weight: 600; }
 .admin-row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); }
 .admin-mini-btn { height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .admin-mini-btn:hover { border-color: var(--accent-ring); color: var(--accent); }
 .admin-mini-btn.danger { color: var(--danger); border-color: var(--danger-border); }
-.admin-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: text; -webkit-user-select: text; }
-.admin-audit-detail { margin-top: 6px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.admin-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; word-break: break-word; }
+.admin-audit-detail { margin-top: 6px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; word-break: break-word; }
 .admin-pager { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 12.5px; color: var(--text-muted); }

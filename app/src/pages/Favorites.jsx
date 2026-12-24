@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { BRAND } from '../config/brand.js'
-import { loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './Favorites.css'
 
 function processData(favorites, vMap, tMap, vcbMap) {
@@ -17,7 +17,7 @@ function processData(favorites, vMap, tMap, vcbMap) {
       const sid = stripItemPrefix(item.item_id), tr = tMap[vid]?.[sid]
       res.sentences.push({ id: item.id, itemId: item.item_id, video_id: vid, text: tr?.text || '', cn: tr?.cn || '', subIndex: tr?._index, episode: v?.episode, videoTitle: v?.title })
     } else if (item.item_type === 'vocab') {
-      const vcbId = stripItemPrefix(item.item_id), vb = vcbMap[vid]?.[vcbId]
+      const vcbId = stripItemPrefix(item.item_id), vb = findVocabEntry(vcbMap, vid, item.item_id)
       res.vocab.push({ id: item.id, itemId: item.item_id, video_id: vid, word: vb?.word || vcbId.replace(/^v:/, ''), phonetic: vb?.ipa_us || vb?.ipa_uk || '', meaning: vb?.meaning || '', vocabIndex: vb?._index, episode: v?.episode, videoTitle: v?.title })
     }
   }

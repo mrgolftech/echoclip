@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import { loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { enrichVocabItemsWithDict, findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './Notebooks.css'
 
 export default function Notebooks() {
@@ -33,12 +33,13 @@ export default function Notebooks() {
           const sub = tMaps[i.video_id]?.[itemId]
           if (sub?.text) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: sub.text, cn: sub.cn || '', subIndex: sub._index, episode: v?.episode || 0, title: v?.title || '' })
         } else if (i.item_type === 'vocab' || i.item_type === 'word') {
-          const vb = vcbMaps[i.video_id]?.[itemId]
+          const vb = findVocabEntry(vcbMaps, i.video_id, i.item_id)
           const word = vb?.word || itemId.replace(/^v:/, '')
           if (word) vocabs.push({ notebookItemId: i.id, vocabId: i.item_id, videoId: i.video_id, word, meaning: vb?.meaning || '', phonetic: vb?.ipa_us || vb?.ipa_uk || '', vocabIndex: vb?._index, episode: v?.episode || 0, title: v?.title || '' })
         }
       }
-      setDetail({ notebook: { id: nbId, name: name || '' }, sentences, vocabs, totalSentenceCount: sentences.length, totalVocabCount: vocabs.length })
+      const enrichedVocabs = await enrichVocabItemsWithDict(vocabs)
+      setDetail({ notebook: { id: nbId, name: name || '' }, sentences, vocabs: enrichedVocabs, totalSentenceCount: sentences.length, totalVocabCount: enrichedVocabs.length })
       if (preferredTab === 'vocab' || preferredTab === 'sentence') setDetailTab(preferredTab)
       else if (sentences.length === 0 && vocabs.length > 0) setDetailTab('vocab')
     } catch (e) { console.error('load detail error:', e) } finally { setDetailLoading(false) }
