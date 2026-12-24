@@ -6,6 +6,20 @@ const IN_FLIGHT = new Map()
 const DICT_CACHE = new Map()
 const CACHE_TTL = 30_000
 const STATIC_TTL = 300_000
+const OFFLINE_COOLDOWN_MS = 20_000
+let offlineCooldownUntil = 0
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { offlineCooldownUntil = 0 })
+}
+
+export function resetOfflineCooldown() {
+  offlineCooldownUntil = 0
+}
+
+export function isSoftOffline() {
+  return isDeviceOffline() || Date.now() < offlineCooldownUntil
+}
 
 export function clearApiCache(prefix = '') {
   if (!prefix) { GET_CACHE.clear(); return }
@@ -17,7 +31,7 @@ const authHeaders = () => {
   return t ? { Authorization: 'Bearer ' + t } : {}
 }
 
-async function request(path, options = {}, { cacheTtl = 0, invalidate } = {}) {
+async function request(path, options = {}, { cacheTtl = 0, invalidate, timeoutMs = 8000 } = {}) {
   const method = (options.method || 'GET').toUpperCase()
   const isGet = method === 'GET'
   const now = Date.now()
@@ -28,11 +42,11 @@ async function request(path, options = {}, { cacheTtl = 0, invalidate } = {}) {
   }
 
   const run = (async () => {
-    if (isDeviceOffline()) {
+    if (isSoftOffline()) {
       throw Object.assign(new Error('当前处于离线状态'), { offline: true })
     }
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-    const timer = controller ? window.setTimeout(() => controller.abort(), 8000) : null
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null
     let res
     try {
       res = await fetch(API_BASE + path, {
@@ -40,7 +54,9 @@ async function request(path, options = {}, { cacheTtl = 0, invalidate } = {}) {
         signal: options.signal || controller?.signal,
         headers: { ...authHeaders(), ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
       })
+      offlineCooldownUntil = 0
     } catch (err) {
+      offlineCooldownUntil = Date.now() + OFFLINE_COOLDOWN_MS
       if (err?.name === 'AbortError') throw Object.assign(new Error('网络请求超时，请检查网络连接'), { offline: true })
       throw Object.assign(new Error('网络连接失败，请检查网络状态'), { offline: true })
     } finally {
@@ -76,14 +92,14 @@ const qs = (obj) => new URLSearchParams(obj).toString()
 
 const api = {
   clearCache: clearApiCache,
-  getVideos: (filters = {}) => {
+  getVideos: (filters = {}, reqOpts = {}) => {
     const p = { ...filters }
     if (p.difficulty && !p.level) p.level = p.difficulty
     delete p.difficulty
     for (const k of ['category', 'accent', 'gender']) if (!p[k] || p[k] === '全部') delete p[k]
     for (const k of Object.keys(p)) if (p[k] === undefined || p[k] === null || p[k] === '') delete p[k]
     const q = qs(p)
-    return request('/api/videos' + (q ? '?' + q : ''), {}, { cacheTtl: STATIC_TTL })
+    return request('/api/videos' + (q ? '?' + q : ''), {}, { cacheTtl: STATIC_TTL, ...reqOpts })
   },
   getVideoById: (id) => request('/api/videos/' + id, {}, { cacheTtl: STATIC_TTL }),
   getVideoByEpisode: (ep) => request('/api/videos/episode/' + ep, {}, { cacheTtl: STATIC_TTL }),

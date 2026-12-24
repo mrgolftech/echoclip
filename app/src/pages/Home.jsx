@@ -1,15 +1,31 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import api from '../services/api'
+import api, { isSoftOffline, resetOfflineCooldown } from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
+import { listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
 import './Home.css'
 
 const categories = ['全部', '成长', '日常', '职场', '旅行', '美食', '文化', '健康', '科技', '时尚', '娱乐']
 const initialFilters = { category: '全部', accent: '全部', gender: '全部', sort: 'desc' }
 const INITIAL_RENDER_COUNT = 24
 const RENDER_BATCH_SIZE = 36
+
+let lastHomeSnap = null
+
+function readOfflineVideos() {
+  const items = (listOfflineCache().items || []).filter((i) => i.status === 'cached')
+  return items.map((i) => ({
+    id: i.episode,
+    episode: i.episode,
+    title: i.title || `第 ${i.episode} 期`,
+    cover: i.localCoverUrl || i.cover || '',
+    duration: i.duration || '--:--',
+    category: i.category || '已缓存',
+    accent: i.accent || '离线',
+    level: Number(i.level || 0),
+  }))
+}
 
 let episodeChunkPreloaded = false
 const prefetchedEpisodes = new Set()
@@ -71,16 +87,18 @@ const VideoCard = memo(function VideoCard({ video, learned = false, cached = fal
 export default function Home() {
   const [searchParams, setSearchParams] = useSearchParams()
   const authorFilter = searchParams.get('author') || ''
+  const offlineSupported = useMemo(() => supportsOfflineCache(), [])
+  const initialOffline = offlineSupported && isSoftOffline()
+  const initialCachedList = useMemo(() => (initialOffline ? readOfflineVideos() : []), [initialOffline])
   const [filters, setFilters] = useState(() => ({ ...initialFilters, ...(authorFilter ? { author: authorFilter } : {}) }))
-  const [videos, setVideos] = useState([])
-  const [progress, setProgress] = useState({ total: 0, learned: 0 })
-  const [learnedIds, setLearnedIds] = useState(() => new Set())
-  const [recentCourse, setRecentCourse] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [videos, setVideos] = useState(() => (initialOffline ? initialCachedList : (lastHomeSnap?.videos || [])))
+  const [progress, setProgress] = useState(() => (initialOffline ? { total: initialCachedList.length, learned: 0 } : (lastHomeSnap?.progress || { total: 0, learned: 0 })))
+  const [learnedIds, setLearnedIds] = useState(() => (lastHomeSnap?.learnedIds ? new Set(lastHomeSnap.learnedIds) : new Set()))
+  const [recentCourse, setRecentCourse] = useState(() => (initialOffline ? null : (lastHomeSnap?.recentCourse || null)))
+  const [loading, setLoading] = useState(() => !initialOffline && !(lastHomeSnap?.videos?.length > 0))
   const [showFilter, setShowFilter] = useState(false)
   const [visibleCount, setVisibleCount] = useState(INITIAL_RENDER_COUNT)
-  const [offlineMode, setOfflineMode] = useState(false)
-  const offlineSupported = useMemo(() => supportsOfflineCache(), [])
+  const [offlineMode, setOfflineMode] = useState(initialOffline)
   const [cachedEpisodes, setCachedEpisodes] = useState(() => {
     if (!supportsOfflineCache()) return new Set()
     return new Set((listOfflineCache().items || []).filter((i) => i.status === 'cached').map((i) => Number(i.episode)))
@@ -111,24 +129,10 @@ export default function Home() {
     setFilters((cur) => cur.author === nextAuthor ? cur : { ...cur, author: nextAuthor })
   }, [authorFilter])
 
-  const buildOfflineVideos = useCallback(() => {
-    const items = (listOfflineCache().items || []).filter((i) => i.status === 'cached')
-    return items.map((i) => ({
-      id: i.episode,
-      episode: i.episode,
-      title: i.title || `第 ${i.episode} 期`,
-      cover: i.localCoverUrl || i.cover || '',
-      duration: i.duration || '--:--',
-      category: i.category || '已缓存',
-      accent: i.accent || '离线',
-      level: Number(i.level || 0),
-    }))
-  }, [])
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    if (offlineSupported && isDeviceOffline()) {
-      const cachedList = buildOfflineVideos()
+  const load = useCallback(async (forceRetry = false) => {
+    if (forceRetry) resetOfflineCooldown()
+    if (offlineSupported && isSoftOffline()) {
+      const cachedList = readOfflineVideos()
       setOfflineMode(true)
       setVideos(cachedList)
       setProgress({ total: cachedList.length, learned: 0 })
@@ -136,9 +140,12 @@ export default function Home() {
       setLoading(false)
       return
     }
+    const showSkeleton = forceRetry || !lastHomeSnap?.videos?.length
+    if (showSkeleton) setLoading(true)
     try {
+      const reqOpts = offlineSupported ? { timeoutMs: 3000 } : {}
       const [videoRes, progRes, recentRes] = await Promise.all([
-        api.getVideos(filters),
+        api.getVideos(filters, reqOpts),
         api.getProgress().catch(() => null),
         api.getRecentLearning().catch(() => null),
       ])
@@ -158,14 +165,19 @@ export default function Home() {
       )
       setLearnedIds(completedIds)
       const totalFromApi = Number(progRes?.total_videos || (!Array.isArray(data) && data ? (data.total_videos || data.total) : 0) || 0)
-      setProgress({ total: totalFromApi || videoList.length, learned: completedIds.size })
+      const nextProgress = { total: totalFromApi || videoList.length, learned: completedIds.size }
+      setProgress(nextProgress)
 
       const recentList = unwrap(recentRes)
       const latest = Array.isArray(recentList) && recentList.length > 0 ? recentList[0] : null
-      setRecentCourse(latest?.episode ? { episode: latest.episode, lastSentence: Number(latest.last_sentence || 0), title: latest.title || '' } : null)
+      const nextRecent = latest?.episode ? { episode: latest.episode, lastSentence: Number(latest.last_sentence || 0), title: latest.title || '' } : null
+      setRecentCourse(nextRecent)
+      if (!filters.author && filters.category === '全部' && !filters.difficulty && filters.accent === '全部' && filters.gender === '全部' && filters.sort === 'desc') {
+        lastHomeSnap = { videos: videoList, progress: nextProgress, learnedIds: [...completedIds], recentCourse: nextRecent }
+      }
     } catch {
       if (offlineSupported) {
-        const cachedList = buildOfflineVideos()
+        const cachedList = readOfflineVideos()
         setOfflineMode(true)
         setVideos(cachedList)
         setProgress({ total: cachedList.length, learned: 0 })
@@ -174,9 +186,14 @@ export default function Home() {
         setVideos([])
       }
     } finally { setLoading(false) }
-  }, [buildOfflineVideos, filters, offlineSupported])
+  }, [filters, offlineSupported])
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const onOnline = () => load(true)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [load])
 
   const remaining = Math.max(progress.total - progress.learned, 0)
   const rawPct = progress.total ? (progress.learned / progress.total) * 100 : 0
@@ -213,7 +230,7 @@ export default function Home() {
           <span>当前处于离线模式 · 仅显示已缓存的 {videos.length} 集课程</span>
           <div className="offline-home-actions">
             <Link to="/settings/offline">缓存管理</Link>
-            <button type="button" onClick={load}>重试联网</button>
+            <button type="button" onClick={() => load(true)}>重试联网</button>
           </div>
         </div>
       )}

@@ -86,11 +86,26 @@ class WebAssetCache(
             path.startsWith("/icon-")
     }
 
+    @Suppress("DEPRECATION")
     fun isNetworkAvailable(): Boolean {
         val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val net = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(net) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        // When a VPN (e.g. Clash/Mihomo) stays up after Wi-Fi & mobile data are turned off,
+        // activeNetwork may still point to the VPN tun interface; verify a physical network exists.
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            val hasPhysical = cm.allNetworks.any { n ->
+                val c = cm.getNetworkCapabilities(n) ?: return@any false
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                        c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                        c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            }
+            if (!hasPhysical) return false
+        }
+        return true
     }
 
     fun ensurePrewarmed() {

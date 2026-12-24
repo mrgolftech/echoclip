@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import api from '../services/api'
+import api, { isSoftOffline } from '../services/api'
 import {
   MOBILE_MODE_MAP,
   MOBILE_PRIMARY_MODES,
@@ -251,7 +251,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setIsInNotebook(false); setNbModal((m) => ({ ...m, open: false, target: null, message: null, name: '' }))
     setRecordingIndex(null); previousTimeRef.current = 0
     const offlineData = offlineSupported && !demoMode ? getOfflineEpisodeData(resolvedEpisode) : null
-    const offlineNow = isDeviceOffline()
+    const offlineNow = isSoftOffline()
     if (offlineData) {
       setVideo(offlineData)
       setLoading(false)
@@ -445,7 +445,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const candidateLocalMediaUrl = useMemo(() => {
     if (!offlineSupported || demoMode || !video?.episode) return ''
     if (syncedOfflineStatus?.status !== 'cached' || !syncedOfflineStatus.localUrl) return ''
-    if (!isDeviceOffline() && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
+    if (!isSoftOffline() && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
     return syncedOfflineStatus.localUrl
   }, [demoMode, offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
 
