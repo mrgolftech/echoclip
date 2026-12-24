@@ -162,7 +162,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [controlsVisible, setControlsVisible] = useState(true)
   const offlineSupported = useMemo(() => supportsOfflineCache(), [])
   const [offlineStatus, setOfflineStatus] = useState({ status: 'none', progress: 0 })
-  const [preferLocalMediaUrl, setPreferLocalMediaUrl] = useState('')
+  const [localMediaFailedUrl, setLocalMediaFailedUrl] = useState('')
+  const pendingLocalSwitchRef = useRef(null)
 
   const mediaRef = useRef(null), hideControlsTimerRef = useRef(null), manualHideAtRef = useRef(0)
   const wordAudioRef = useRef(null), playerContainerRef = useRef(null), transcriptItemRefs = useRef(new Map())
@@ -399,41 +400,81 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     })
   }, [applyPendingSeek, showActionMessage])
 
+  const remoteMediaUrl = playableMediaUrlOf(video)
+  const syncedOfflineStatus = useMemo(() => {
+    if (!offlineSupported || demoMode || !video?.episode) return { status: 'none', progress: 0 }
+    const ep = Number(video.episode)
+    if (Number(offlineStatus?.episode) === ep) return offlineStatus
+    return getOfflineEpisodeStatus(ep)
+  }, [demoMode, offlineStatus, offlineSupported, video?.episode])
+
+  const candidateLocalMediaUrl = useMemo(() => {
+    if (!offlineSupported || demoMode || !video?.episode) return ''
+    if (syncedOfflineStatus?.status !== 'cached' || !syncedOfflineStatus.localUrl) return ''
+    if (syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
+    return syncedOfflineStatus.localUrl
+  }, [demoMode, offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
+
+  const activeLocalMediaUrl = candidateLocalMediaUrl && candidateLocalMediaUrl !== localMediaFailedUrl ? candidateLocalMediaUrl : ''
+  const activeMediaSrc = activeLocalMediaUrl || remoteMediaUrl
+
+  const applyPendingLocalSwitch = useCallback((media) => {
+    const pending = pendingLocalSwitchRef.current
+    if (!media || !pending || media.readyState < 1) return
+    pendingLocalSwitchRef.current = null
+    const maxT = Number.isFinite(media.duration) && media.duration > 0 ? Math.max(media.duration - 0.05, 0) : pending.time
+    const target = Math.min(Math.max(Number(pending.time) || 0, 0), maxT)
+    if (target > 0.05 && Math.abs(media.currentTime - target) >= 0.05) {
+      try { media.currentTime = target; previousTimeRef.current = target; clock.set(target) } catch {}
+    }
+    if (pending.play) {
+      media.play?.()?.catch(() => {})
+    }
+  }, [clock])
+
   useEffect(() => {
-    if (!offlineSupported || demoMode || !video?.episode) { setOfflineStatus({ status: 'none', progress: 0 }); setPreferLocalMediaUrl(''); return undefined }
+    setLocalMediaFailedUrl('')
+    pendingLocalSwitchRef.current = null
+    if (!offlineSupported || demoMode || !video?.episode) { setOfflineStatus({ status: 'none', progress: 0 }); return undefined }
     const ep = Number(video.episode), cur = getOfflineEpisodeStatus(ep)
     setOfflineStatus(cur)
-    setPreferLocalMediaUrl(cur.status === 'cached' && cur.localUrl && (!cur.videoUrl || cur.videoUrl === video.video_url) ? cur.localUrl : '')
     return subscribeOfflineEvents((evt) => {
-      if (evt.status === 'cleared') { setOfflineStatus({ episode: ep, status: 'none', progress: 0 }); setPreferLocalMediaUrl(''); return }
+      if (evt.status === 'cleared') { setOfflineStatus({ episode: ep, status: 'none', progress: 0 }); setLocalMediaFailedUrl(''); return }
       if (Number(evt.episode) !== ep) return
-      setOfflineStatus(evt)
       if (evt.status === 'cached' && evt.localUrl) {
-        showActionMessage(`第 ${ep} 期已缓存（${formatBytes(evt.sizeBytes)}）`)
-        if (mediaRef.current?.paused && (mediaRef.current.currentTime || 0) < 0.5) setPreferLocalMediaUrl(evt.localUrl)
-      } else if (evt.status === 'error') showActionMessage(evt.message || '离线缓存失败，请重试')
-      else if (evt.status === 'none') setPreferLocalMediaUrl('')
+        setLocalMediaFailedUrl('')
+        const media = mediaRef.current
+        if (media && !media.ended && (!media.paused || (media.currentTime || 0) >= 0.1)) {
+          pendingLocalSwitchRef.current = { time: media.currentTime || 0, play: !media.paused }
+        }
+        setOfflineStatus(evt)
+        showActionMessage(`第 ${ep} 期已缓存（${formatBytes(evt.sizeBytes)}），已切至本地播放`)
+        return
+      }
+      setOfflineStatus(evt)
+      if (evt.status === 'error') showActionMessage(evt.message || '离线缓存失败，请重试')
     })
-  }, [demoMode, offlineSupported, showActionMessage, video?.episode, video?.video_url])
+  }, [demoMode, offlineSupported, showActionMessage, video?.episode])
 
   const handleOfflineCacheAction = useCallback(() => {
     if (!offlineSupported || demoMode || !video?.episode) return
     const ep = Number(video.episode)
-    if (offlineStatus.status === 'downloading') { cancelOfflineDownload(ep); showActionMessage('已取消缓存'); return }
-    if (offlineStatus.status === 'cached') { setShowSettings(true); return }
+    if (syncedOfflineStatus.status === 'downloading') { cancelOfflineDownload(ep); showActionMessage('已取消缓存'); return }
+    if (syncedOfflineStatus.status === 'cached') { setShowSettings(true); return }
     const videoUrl = playableMediaUrlOf(video)
     if (!videoUrl) return showActionMessage('暂无可缓存的视频地址')
     const started = startOfflineDownload({ episode: ep, title: video.title || '', cover: video.cover || '', videoUrl })
     setOfflineStatus(started)
     if (started.status === 'downloading') showActionMessage('开始缓存本集视频…')
     else if (started.status === 'error') showActionMessage(started.message || '启动缓存失败')
-  }, [demoMode, offlineStatus.status, offlineSupported, showActionMessage, video])
+  }, [demoMode, offlineSupported, showActionMessage, syncedOfflineStatus.status, video])
 
   const handleDeleteOfflineCache = useCallback(() => {
     if (!offlineSupported || !video?.episode) return
     deleteOfflineEpisode(Number(video.episode))
     setOfflineStatus({ episode: Number(video.episode), status: 'none', progress: 0 })
-    setPreferLocalMediaUrl(''); showActionMessage('已删除本集本地缓存')
+    setLocalMediaFailedUrl(''); pendingLocalSwitchRef.current = null
+    showActionMessage('已删除本集本地缓存')
   }, [offlineSupported, showActionMessage, video?.episode])
 
   const clearHideControlsTimer = useCallback(() => {
@@ -837,14 +878,14 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                     onMouseLeave={() => { if (isPlaying && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) scheduleHideControls(800) }}
                   >
                     <video
-                      ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={preferLocalMediaUrl || playableMediaUrlOf(video)}
+                      ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={activeMediaSrc}
                       poster={video?.cover || ''} playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
                       onClick={handleVideoSurfaceClick}
-                      onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; applyPendingSeek(e.currentTarget) }}
-                      onCanPlay={(e) => { if (pendingRestoreRef.current && !e.currentTarget.seeking) applyPendingSeek(e.currentTarget) }}
+                      onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; applyPendingLocalSwitch(e.currentTarget); applyPendingSeek(e.currentTarget) }}
+                      onCanPlay={(e) => { if (pendingLocalSwitchRef.current && !e.currentTarget.seeking) applyPendingLocalSwitch(e.currentTarget); if (pendingRestoreRef.current && !e.currentTarget.seeking) applyPendingSeek(e.currentTarget) }}
                       onTimeUpdate={handleTimeUpdate} onSeeked={handleSeeked}
                       onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
-                      onError={() => { if (preferLocalMediaUrl) setPreferLocalMediaUrl('') }}
+                      onError={() => { if (activeLocalMediaUrl) { setLocalMediaFailedUrl(activeLocalMediaUrl); showActionMessage('本地缓存读取失败，已回退在线播放') } }}
                       onEnded={() => {
                         setIsPlaying(false)
                         if (!demoMode && video?.id && !isVideoStudied) { setIsVideoStudied(true); repo.saveProgress(video.id, Math.max(0, transcript.length - 1), true).catch(() => {}) }
@@ -865,8 +906,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       </div>
                       <div className="video-overlay-right">
                         {offlineSupported && !demoMode && (
-                          <button type="button" className={`video-overlay-button ${offlineStatus.status === 'cached' ? 'cached-active' : offlineStatus.status === 'downloading' ? 'caching-active' : ''}`} title={offlineStatus.status === 'cached' ? '已离线缓存（点击管理）' : offlineStatus.status === 'downloading' ? `缓存中 ${offlineStatus.progress || 0}%（点击取消）` : '缓存本集视频'} aria-label={offlineStatus.status === 'cached' ? '已离线缓存' : offlineStatus.status === 'downloading' ? '取消离线缓存' : '缓存本集视频'} onClick={handleOfflineCacheAction}>
-                            {offlineStatus.status === 'downloading' ? <span className="video-overlay-progress">{offlineStatus.progress || 0}%</span> : <Icon name={offlineStatus.status === 'cached' ? 'hardDrive' : 'download'} size={16} />}
+                          <button type="button" className={`video-overlay-button ${syncedOfflineStatus.status === 'cached' ? 'cached-active' : syncedOfflineStatus.status === 'downloading' ? 'caching-active' : ''}`} title={syncedOfflineStatus.status === 'cached' ? '已离线缓存（点击管理）' : syncedOfflineStatus.status === 'downloading' ? `缓存中 ${syncedOfflineStatus.progress || 0}%（点击取消）` : '缓存本集视频'} aria-label={syncedOfflineStatus.status === 'cached' ? '已离线缓存' : syncedOfflineStatus.status === 'downloading' ? '取消离线缓存' : '缓存本集视频'} onClick={handleOfflineCacheAction}>
+                            {syncedOfflineStatus.status === 'downloading' ? <span className="video-overlay-progress">{syncedOfflineStatus.progress || 0}%</span> : <Icon name={syncedOfflineStatus.status === 'cached' ? 'hardDrive' : 'download'} size={16} />}
                           </button>
                         )}
                         <button type="button" className={`video-overlay-button ${isVideoFavorite ? 'favorite-active' : ''}`} title={isVideoFavorite ? '取消收藏' : '收藏'} aria-label={isVideoFavorite ? '取消收藏' : '收藏'} onClick={toggleVideoFavorite}><Icon name="star" size={16} /></button>
@@ -986,7 +1027,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               onToggleVideoHidden: () => setVideoHidden((v) => !v), onToggleVocabMeanings: () => setShowVocabMeanings((v) => !v),
               subtitleFontSize, onChangeFontSize: setSubtitleFontSize, themeMode,
               onOpenDownload: () => { setShowSettings(false); setShowDownloadOptions(true) },
-              offlineSupported, demoMode, offlineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
+              offlineSupported, demoMode, offlineStatus: syncedOfflineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
               author: video.author, sourceUrl, onSelectAuthor: () => { setShowSettings(false); navigate(`/?author=${encodeURIComponent(video.author)}`) },
             }}
             download={{ open: showDownloadOptions, onClose: () => setShowDownloadOptions(false), onDownload: downloadSubtitles }}

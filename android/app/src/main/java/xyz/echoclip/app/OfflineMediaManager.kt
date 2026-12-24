@@ -270,7 +270,8 @@ class OfflineMediaManager(
     }
 
     fun intercept(request: WebResourceRequest): WebResourceResponse? {
-        if (!request.method.equals("GET", ignoreCase = true)) return null
+        val isHead = request.method.equals("HEAD", ignoreCase = true)
+        if (!isHead && !request.method.equals("GET", ignoreCase = true)) return null
         val path = request.url?.path ?: return null
         val m = PATH_REGEX.matchEntire(path) ?: return null
         val ep = m.groupValues[1].toIntOrNull() ?: return null
@@ -278,6 +279,21 @@ class OfflineMediaManager(
         if (!file.exists() || file.length() <= 0L) return null
 
         val fileLen = file.length()
+        if (isHead) {
+            val headers = mapOf(
+                "Accept-Ranges" to "bytes",
+                "Content-Length" to fileLen.toString(),
+                "Cache-Control" to "no-store",
+            )
+            return WebResourceResponse(
+                "video/mp4",
+                null,
+                200,
+                "OK",
+                headers,
+                java.io.ByteArrayInputStream(ByteArray(0)),
+            )
+        }
         val rangeHeader = request.requestHeaders?.entries
             ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
             ?.value?.trim()
