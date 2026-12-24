@@ -75,15 +75,22 @@ function parseJsonSafe(raw, fallback) {
   try { return JSON.parse(raw) } catch { return fallback }
 }
 
-export function supportsOfflineCache() {
-  if (typeof window === 'undefined') return false
+export function getOfflineCapabilities() {
+  if (typeof window === 'undefined') return null
   try {
-    if (typeof window.EchoClipNative?.getOfflineCapabilities !== 'function') return false
-    const cap = parseJsonSafe(window.EchoClipNative.getOfflineCapabilities(), null)
-    return Boolean(cap?.supported)
+    if (typeof window.EchoClipNative?.getOfflineCapabilities !== 'function') return null
+    return parseJsonSafe(window.EchoClipNative.getOfflineCapabilities(), null)
   } catch {
-    return false
+    return null
   }
+}
+
+export function supportsOfflineCache() {
+  return Boolean(getOfflineCapabilities()?.supported)
+}
+
+export function supportsWebAssetCache() {
+  return Boolean(getOfflineCapabilities()?.webAssetCache)
 }
 
 export function getOfflineEpisodeStatus(episode) {
@@ -92,6 +99,27 @@ export function getOfflineEpisodeStatus(episode) {
     return parseJsonSafe(window.EchoClipNative.getOfflineStatus(Number(episode)), { episode, status: 'none', progress: 0 })
   } catch {
     return { episode, status: 'none', progress: 0 }
+  }
+}
+
+export function getOfflineEpisodeData(episode) {
+  if (!supportsOfflineCache()) return null
+  try {
+    if (typeof window.EchoClipNative?.getOfflineEpisodeData !== 'function') return null
+    const raw = window.EchoClipNative.getOfflineEpisodeData(Number(episode))
+    return raw ? parseJsonSafe(raw, null) : null
+  } catch {
+    return null
+  }
+}
+
+export function saveOfflineEpisodeData(episode, episodeObj, coverUrl = '') {
+  if (!supportsOfflineCache() || !episodeObj) return false
+  try {
+    if (typeof window.EchoClipNative?.saveOfflineEpisodeData !== 'function') return false
+    return Boolean(window.EchoClipNative.saveOfflineEpisodeData(Number(episode), JSON.stringify(episodeObj), String(coverUrl || '')))
+  } catch {
+    return false
   }
 }
 
@@ -104,15 +132,39 @@ export function listOfflineCache() {
   }
 }
 
-export function startOfflineDownload({ episode, title, cover, videoUrl }) {
+export function startOfflineDownload({ episode, title, cover, videoUrl, duration, category, accent, level, episodeData }) {
   if (!supportsOfflineCache()) return { status: 'error', message: '当前环境不支持离线缓存' }
   ensureOfflineHook()
   try {
-    const payload = JSON.stringify({ episode: Number(episode), title: title || '', cover: cover || '', videoUrl: videoUrl || '' })
+    const payload = JSON.stringify({
+      episode: Number(episode),
+      title: title || '',
+      cover: cover || '',
+      videoUrl: videoUrl || '',
+      duration: duration || '',
+      category: category || '',
+      accent: accent || '',
+      level: Number(level || 0),
+      episodeData: episodeData ? (typeof episodeData === 'string' ? episodeData : JSON.stringify(episodeData)) : '',
+    })
     return parseJsonSafe(window.EchoClipNative.downloadEpisode(payload), { status: 'error', message: '启动下载失败' })
   } catch {
     return { status: 'error', message: '启动下载失败' }
   }
+}
+
+export function getWebAssetCacheStats() {
+  if (!supportsWebAssetCache()) return { fileCount: 0, totalBytes: 0, ready: false }
+  try {
+    return parseJsonSafe(window.EchoClipNative.getWebAssetCacheStats(), { fileCount: 0, totalBytes: 0, ready: false })
+  } catch {
+    return { fileCount: 0, totalBytes: 0, ready: false }
+  }
+}
+
+export function clearWebAssetCache() {
+  if (!supportsWebAssetCache()) return false
+  try { return Boolean(window.EchoClipNative.clearWebAssetCache()) } catch { return false }
 }
 
 export function cancelOfflineDownload(episode) {

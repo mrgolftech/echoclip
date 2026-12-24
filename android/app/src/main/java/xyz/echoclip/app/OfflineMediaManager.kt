@@ -4,15 +4,10 @@ package xyz.echoclip.app
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.InputStream
-import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -24,16 +19,16 @@ class OfflineMediaManager(
     private val appUrl: String,
     private val onEvent: (String) -> Unit,
 ) {
-    companion object {
-        const val PATH_PREFIX = "/__echoclip_offline__/ep/"
-        private val PATH_REGEX = Regex("^/__echoclip_offline__/ep/(\\d+)/video\\.mp4$")
-    }
-
     private data class DownloadTask(
         val episode: Int,
         val title: String,
         val cover: String,
         val videoUrl: String,
+        val duration: String,
+        val category: String,
+        val accent: String,
+        val level: Int,
+        val episodeData: String,
         val cancelled: AtomicBoolean = AtomicBoolean(false),
         @Volatile var progress: Int = 0,
         @Volatile var downloadedBytes: Long = 0L,
@@ -43,6 +38,9 @@ class OfflineMediaManager(
 
     private val baseDir = File(context.applicationContext.filesDir, "offline_media").apply { mkdirs() }
     private val executor = Executors.newFixedThreadPool(2)
+    private val metaExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "ec-offline-meta").apply { isDaemon = true }
+    }
     private val activeTasks = ConcurrentHashMap<Int, DownloadTask>()
 
     private val baseOrigin: String by lazy {
@@ -52,12 +50,37 @@ class OfflineMediaManager(
         }.getOrDefault("https://localhost")
     }
 
-    fun localMediaUrl(episode: Int): String = "$baseOrigin${PATH_PREFIX}$episode/video.mp4"
+    private val mediaServer = LocalMediaServer { ep, kind -> resolveLocalMedia(ep, kind) }
+
+    private fun resolveLocalMedia(episode: Int, kind: String): LocalMediaServer.ResolvedMedia? {
+        return when (kind) {
+            "video.mp4" -> {
+                val f = videoFile(episode)
+                if (f.exists() && f.length() > 0L) LocalMediaServer.ResolvedMedia(f, "video/mp4") else null
+            }
+            "cover" -> {
+                val f = coverFile(episode)
+                if (!f.exists() || f.length() <= 0L) return null
+                val mime = readMeta(episode)?.optString("coverMime", "").orEmpty().ifBlank { "image/webp" }
+                LocalMediaServer.ResolvedMedia(f, mime)
+            }
+            else -> null
+        }
+    }
+
+    fun localMediaUrl(episode: Int): String = mediaServer.urlFor(episode, "video.mp4")
+
+    fun localCoverUrl(episode: Int): String {
+        val cf = coverFile(episode)
+        return if (cf.exists() && cf.length() > 0L) mediaServer.urlFor(episode, "cover") else ""
+    }
 
     private fun epDir(episode: Int): File = File(baseDir, "ep_$episode")
     private fun videoFile(episode: Int): File = File(epDir(episode), "video.mp4")
     private fun partFile(episode: Int): File = File(epDir(episode), "video.mp4.part")
     private fun metaFile(episode: Int): File = File(epDir(episode), "meta.json")
+    private fun episodeFile(episode: Int): File = File(epDir(episode), "episode.json")
+    private fun coverFile(episode: Int): File = File(epDir(episode), "cover.bin")
 
     private fun readMeta(episode: Int): JSONObject? {
         val f = metaFile(episode)
@@ -85,6 +108,8 @@ class OfflineMediaManager(
         val vf = videoFile(episode)
         if (vf.exists() && vf.length() > 0L) {
             val meta = readMeta(episode)
+            val epFile = episodeFile(episode)
+            val lCover = localCoverUrl(episode)
             return JSONObject().apply {
                 put("episode", episode)
                 put("status", "cached")
@@ -93,8 +118,14 @@ class OfflineMediaManager(
                 put("cachedAt", meta?.optLong("cachedAt", vf.lastModified()) ?: vf.lastModified())
                 put("title", meta?.optString("title", "") ?: "")
                 put("cover", meta?.optString("cover", "") ?: "")
+                put("localCoverUrl", lCover)
+                put("duration", meta?.optString("duration", "") ?: "")
+                put("category", meta?.optString("category", "") ?: "")
+                put("accent", meta?.optString("accent", "") ?: "")
+                put("level", meta?.optInt("level", 0) ?: 0)
                 put("videoUrl", meta?.optString("videoUrl", "") ?: "")
                 put("localUrl", localMediaUrl(episode))
+                put("hasEpisodeData", epFile.exists() && epFile.length() > 0L)
             }
         }
         return JSONObject().apply {
@@ -102,6 +133,48 @@ class OfflineMediaManager(
             put("status", "none")
             put("progress", 0)
         }
+    }
+
+    fun getEpisodeData(episode: Int): String {
+        if (episode <= 0) return ""
+        val ef = episodeFile(episode)
+        if (!ef.exists() || ef.length() <= 0L) return ""
+        return runCatching {
+            val obj = JSONObject(ef.readText(Charsets.UTF_8))
+            val lCover = localCoverUrl(episode)
+            if (lCover.isNotEmpty()) obj.put("cover", lCover)
+            obj.toString()
+        }.getOrDefault("")
+    }
+
+    fun saveEpisodeData(episode: Int, episodeJson: String, coverUrl: String): Boolean {
+        if (episode <= 0 || episodeJson.isBlank()) return false
+        val vf = videoFile(episode)
+        if (!vf.exists() || vf.length() <= 0L) return false
+        val parsed = runCatching { JSONObject(episodeJson) }.getOrNull() ?: return false
+        return runCatching {
+            writeTextAtomic(episodeFile(episode), parsed.toString())
+            val meta = readMeta(episode) ?: JSONObject().put("episode", episode)
+            if (parsed.optString("title").isNotBlank()) meta.put("title", parsed.optString("title"))
+            if (parsed.optString("duration").isNotBlank()) meta.put("duration", parsed.optString("duration"))
+            if (parsed.optString("category").isNotBlank()) meta.put("category", parsed.optString("category"))
+            if (parsed.optString("accent").isNotBlank()) meta.put("accent", parsed.optString("accent"))
+            if (parsed.optInt("level", 0) > 0) meta.put("level", parsed.optInt("level"))
+            if (coverUrl.isNotBlank()) meta.put("cover", coverUrl)
+            writeTextAtomic(metaFile(episode), meta.toString())
+            val cf = coverFile(episode)
+            if ((!cf.exists() || cf.length() <= 0L) && coverUrl.isNotBlank()) {
+                metaExecutor.execute {
+                    val mime = downloadCover(episode, coverUrl)
+                    if (!mime.isNullOrBlank()) {
+                        val updated = readMeta(episode) ?: meta
+                        updated.put("coverMime", mime)
+                        runCatching { writeTextAtomic(metaFile(episode), updated.toString()) }
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun listAll(): JSONObject {
@@ -144,14 +217,24 @@ class OfflineMediaManager(
         val title = req.optString("title", "")
         val cover = req.optString("cover", "")
         val videoUrl = req.optString("videoUrl", "").trim()
+        val duration = req.optString("duration", "")
+        val category = req.optString("category", "")
+        val accent = req.optString("accent", "")
+        val level = req.optInt("level", 0)
+        val episodeData = req.optString("episodeData", "")
         if (episode <= 0 || (!videoUrl.startsWith("http://") && !videoUrl.startsWith("https://"))) {
             return JSONObject().put("episode", episode).put("status", "error").put("message", "视频地址无效")
         }
         val cur = getEpisodeStatus(episode)
-        if (cur.optString("status") == "cached" && cur.optString("videoUrl") == videoUrl) return cur
+        if (cur.optString("status") == "cached" && cur.optString("videoUrl") == videoUrl) {
+            if (episodeData.isNotBlank() && !cur.optBoolean("hasEpisodeData", false)) {
+                saveEpisodeData(episode, episodeData, cover)
+            }
+            return getEpisodeStatus(episode)
+        }
         if (cur.optString("status") == "downloading") return cur
 
-        val task = DownloadTask(episode, title, cover, videoUrl)
+        val task = DownloadTask(episode, title, cover, videoUrl, duration, category, accent, level, episodeData)
         if (activeTasks.putIfAbsent(episode, task) != null) return getEpisodeStatus(episode)
         executor.execute { runDownload(task) }
         return getEpisodeStatus(episode)
@@ -173,9 +256,7 @@ class OfflineMediaManager(
             task.connection = conn
             val code = conn.responseCode
             if (code !in listOf(200, 206)) {
-                if (code == 416 && existing > 0L) {
-                    part.delete()
-                }
+                if (code == 416 && existing > 0L) part.delete()
                 throw IllegalStateException("HTTP $code")
             }
             val append = (code == 206 && existing > 0L)
@@ -218,12 +299,24 @@ class OfflineMediaManager(
             }
             if (finalFile.exists()) finalFile.delete()
             if (!part.renameTo(finalFile)) throw IllegalStateException("保存本地文件失败")
+            if (task.episodeData.isNotBlank()) {
+                runCatching { writeTextAtomic(episodeFile(task.episode), task.episodeData) }
+            }
+            val coverMime = if (task.cover.isNotBlank()) downloadCover(task.episode, task.cover) else null
             val meta = JSONObject().apply {
-                put("episode", task.episode); put("title", task.title); put("cover", task.cover)
-                put("videoUrl", task.videoUrl); put("sizeBytes", finalFile.length())
+                put("episode", task.episode)
+                put("title", task.title)
+                put("cover", task.cover)
+                if (!coverMime.isNullOrBlank()) put("coverMime", coverMime)
+                put("duration", task.duration)
+                put("category", task.category)
+                put("accent", task.accent)
+                put("level", task.level)
+                put("videoUrl", task.videoUrl)
+                put("sizeBytes", finalFile.length())
                 put("cachedAt", System.currentTimeMillis())
             }
-            metaFile(task.episode).writeText(meta.toString(), Charsets.UTF_8)
+            writeTextAtomic(metaFile(task.episode), meta.toString())
             activeTasks.remove(task.episode, task)
             emit(getEpisodeStatus(task.episode))
         } catch (t: Throwable) {
@@ -238,6 +331,56 @@ class OfflineMediaManager(
         } finally {
             runCatching { task.connection?.disconnect() }
             task.connection = null
+        }
+    }
+
+    private fun downloadCover(episode: Int, rawUrl: String): String? {
+        val resolvedUrl = when {
+            rawUrl.startsWith("http://") || rawUrl.startsWith("https://") -> rawUrl
+            rawUrl.startsWith("/") -> "$baseOrigin$rawUrl"
+            else -> return null
+        }
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(resolvedUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 10000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "EchoClipAndroid/${BuildConfig.VERSION_NAME}")
+            }
+            if (conn.responseCode != 200) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return null
+            val target = coverFile(episode)
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "cover.bin.tmp")
+            FileOutputStream(tmp).use { it.write(bytes) }
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                FileOutputStream(target).use { it.write(bytes) }
+                tmp.delete()
+            }
+            conn.contentType?.substringBefore(';')?.trim()?.ifBlank { "image/webp" } ?: "image/webp"
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    private fun writeTextAtomic(target: File, text: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.${Thread.currentThread().id}.tmp")
+        try {
+            tmp.writeText(text, Charsets.UTF_8)
+            if (target.exists()) target.delete()
+            if (!tmp.renameTo(target)) {
+                target.writeText(text, Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
         }
     }
 
@@ -269,122 +412,14 @@ class OfflineMediaManager(
         return ok
     }
 
-    fun intercept(request: WebResourceRequest): WebResourceResponse? {
-        val isHead = request.method.equals("HEAD", ignoreCase = true)
-        if (!isHead && !request.method.equals("GET", ignoreCase = true)) return null
-        val path = request.url?.path ?: return null
-        val m = PATH_REGEX.matchEntire(path) ?: return null
-        val ep = m.groupValues[1].toIntOrNull() ?: return null
-        val file = videoFile(ep)
-        if (!file.exists() || file.length() <= 0L) return null
-
-        val fileLen = file.length()
-        if (isHead) {
-            val headers = mapOf(
-                "Accept-Ranges" to "bytes",
-                "Content-Length" to fileLen.toString(),
-                "Cache-Control" to "no-store",
-            )
-            return WebResourceResponse(
-                "video/mp4",
-                null,
-                200,
-                "OK",
-                headers,
-                java.io.ByteArrayInputStream(ByteArray(0)),
-            )
-        }
-        val rangeHeader = request.requestHeaders?.entries
-            ?.firstOrNull { it.key.equals("Range", ignoreCase = true) }
-            ?.value?.trim()
-
-        if (rangeHeader.isNullOrEmpty() || !rangeHeader.startsWith("bytes=", ignoreCase = true)) {
-            val headers = mapOf(
-                "Accept-Ranges" to "bytes",
-                "Content-Length" to fileLen.toString(),
-                "Cache-Control" to "no-store",
-            )
-            return WebResourceResponse("video/mp4", null, 200, "OK", headers, FileInputStream(file))
-        }
-
-        val spec = rangeHeader.substring(6).substringBefore(',').trim()
-        val dash = spec.indexOf('-')
-        if (dash < 0) return null
-        val startStr = spec.substring(0, dash).trim()
-        val endStr = spec.substring(dash + 1).trim()
-        val start: Long
-        val end: Long
-        if (startStr.isEmpty()) {
-            val suffix = endStr.toLongOrNull() ?: return null
-            if (suffix <= 0L) return rangeNotSatisfiable(fileLen)
-            start = (fileLen - suffix).coerceAtLeast(0L)
-            end = fileLen - 1L
-        } else {
-            start = startStr.toLongOrNull() ?: return null
-            end = (endStr.toLongOrNull() ?: (fileLen - 1L)).coerceAtMost(fileLen - 1L)
-        }
-        if (start < 0L || start >= fileLen || start > end) return rangeNotSatisfiable(fileLen)
-
-        val contentLen = end - start + 1L
-        val headers = mapOf(
-            "Accept-Ranges" to "bytes",
-            "Content-Range" to "bytes $start-$end/$fileLen",
-            "Content-Length" to contentLen.toString(),
-            "Cache-Control" to "no-store",
-        )
-        return WebResourceResponse(
-            "video/mp4",
-            null,
-            206,
-            "Partial Content",
-            headers,
-            BoundedFileInputStream(file, start, contentLen),
-        )
-    }
-
-    private fun rangeNotSatisfiable(fileLen: Long): WebResourceResponse {
-        return WebResourceResponse(
-            "text/plain",
-            "utf-8",
-            416,
-            "Range Not Satisfiable",
-            mapOf("Content-Range" to "bytes */$fileLen"),
-            java.io.ByteArrayInputStream(ByteArray(0)),
-        )
-    }
-
     fun shutdown() {
         activeTasks.values.forEach { task ->
             task.cancelled.set(true)
             runCatching { task.connection?.disconnect() }
         }
         activeTasks.clear()
+        mediaServer.stop()
         executor.shutdownNow()
-    }
-
-    private class BoundedFileInputStream(file: File, offset: Long, length: Long) : InputStream() {
-        private val raf = RandomAccessFile(file, "r").apply { seek(offset) }
-        private var remaining = length
-
-        override fun read(): Int {
-            if (remaining <= 0L) return -1
-            val b = raf.read()
-            if (b != -1) remaining--
-            return b
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            if (remaining <= 0L) return -1
-            val toRead = minOf(len.toLong(), remaining).toInt()
-            val n = raf.read(b, off, toRead)
-            if (n > 0) remaining -= n
-            return n
-        }
-
-        override fun available(): Int = remaining.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-
-        override fun close() {
-            runCatching { raf.close() }
-        }
+        metaExecutor.shutdownNow()
     }
 }

@@ -1,8 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
 import { unwrap } from '../lib/media-utils.js'
+import { listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
 import './Home.css'
 
 const categories = ['全部', '成长', '日常', '职场', '旅行', '美食', '文化', '健康', '科技', '时尚', '娱乐']
@@ -34,7 +35,7 @@ function cancelPrefetch() {
   if (hoverTimer) { window.clearTimeout(hoverTimer); hoverTimer = null }
 }
 
-const VideoCard = memo(function VideoCard({ video, learned = false, eager = false }) {
+const VideoCard = memo(function VideoCard({ video, learned = false, cached = false, eager = false }) {
   const cover = video.cover || video.cover_url || ''
   const stars = Math.max(0, Math.min(5, Number(video.level || video.difficulty || 0)))
   return (
@@ -48,6 +49,7 @@ const VideoCard = memo(function VideoCard({ video, learned = false, eager = fals
       <div className="video-cover">
         {cover ? <img src={cover} alt={video.title || ''} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} decoding="async" /> : <div className="cover-placeholder" />}
         <span className="episode-badge">EP {video.episode}</span>
+        {cached && <span className={'cached-badge' + (learned ? ' has-learned' : '')}><Icon name="hardDrive" size={11} />已缓存</span>}
         {learned && <span className="learned-badge"><Icon name="check" size={11} />已学</span>}
         <span className="duration-badge">{video.duration || '--:--'}</span>
         <span className="cover-play-pill" aria-hidden="true"><Icon name="play" size={18} /></span>
@@ -77,7 +79,20 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [showFilter, setShowFilter] = useState(false)
   const [visibleCount, setVisibleCount] = useState(INITIAL_RENDER_COUNT)
+  const [offlineMode, setOfflineMode] = useState(false)
+  const offlineSupported = useMemo(() => supportsOfflineCache(), [])
+  const [cachedEpisodes, setCachedEpisodes] = useState(() => {
+    if (!supportsOfflineCache()) return new Set()
+    return new Set((listOfflineCache().items || []).filter((i) => i.status === 'cached').map((i) => Number(i.episode)))
+  })
   const sentinelRef = useRef(null)
+
+  useEffect(() => {
+    if (!offlineSupported) return undefined
+    const refresh = () => setCachedEpisodes(new Set((listOfflineCache().items || []).filter((i) => i.status === 'cached').map((i) => Number(i.episode))))
+    refresh()
+    return subscribeOfflineEvents(refresh)
+  }, [offlineSupported])
 
   useEffect(() => { setVisibleCount(INITIAL_RENDER_COUNT) }, [filters])
 
@@ -96,14 +111,38 @@ export default function Home() {
     setFilters((cur) => cur.author === nextAuthor ? cur : { ...cur, author: nextAuthor })
   }, [authorFilter])
 
+  const buildOfflineVideos = useCallback(() => {
+    const items = (listOfflineCache().items || []).filter((i) => i.status === 'cached')
+    return items.map((i) => ({
+      id: i.episode,
+      episode: i.episode,
+      title: i.title || `第 ${i.episode} 期`,
+      cover: i.localCoverUrl || i.cover || '',
+      duration: i.duration || '--:--',
+      category: i.category || '已缓存',
+      accent: i.accent || '离线',
+      level: Number(i.level || 0),
+    }))
+  }, [])
+
   const load = useCallback(async () => {
     setLoading(true)
+    if (offlineSupported && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const cachedList = buildOfflineVideos()
+      setOfflineMode(true)
+      setVideos(cachedList)
+      setProgress({ total: cachedList.length, learned: 0 })
+      setRecentCourse(null)
+      setLoading(false)
+      return
+    }
     try {
       const [videoRes, progRes, recentRes] = await Promise.all([
         api.getVideos(filters),
         api.getProgress().catch(() => null),
         api.getRecentLearning().catch(() => null),
       ])
+      setOfflineMode(false)
       const list = unwrap(videoRes)
       const videoList = Array.isArray(list) ? list : list?.videos || []
       setVideos(videoList)
@@ -124,10 +163,20 @@ export default function Home() {
       const recentList = unwrap(recentRes)
       const latest = Array.isArray(recentList) && recentList.length > 0 ? recentList[0] : null
       setRecentCourse(latest?.episode ? { episode: latest.episode, lastSentence: Number(latest.last_sentence || 0), title: latest.title || '' } : null)
+    } catch {
+      if (offlineSupported) {
+        const cachedList = buildOfflineVideos()
+        setOfflineMode(true)
+        setVideos(cachedList)
+        setProgress({ total: cachedList.length, learned: 0 })
+        setRecentCourse(null)
+      } else {
+        setVideos([])
+      }
     } finally { setLoading(false) }
-  }, [filters])
+  }, [buildOfflineVideos, filters, offlineSupported])
 
-  useEffect(() => { load().catch(() => setVideos([])) }, [load])
+  useEffect(() => { load() }, [load])
 
   const remaining = Math.max(progress.total - progress.learned, 0)
   const rawPct = progress.total ? (progress.learned / progress.total) * 100 : 0
@@ -158,6 +207,16 @@ export default function Home() {
         </div>
         <Link to={continueHref} className="continue-learning" onMouseEnter={() => schedulePrefetch(continueEp)} onMouseLeave={cancelPrefetch} onFocus={() => prefetchEpisode(continueEp)}><Icon name="play" size={14} /><span>{continueLabel}</span></Link>
       </header>
+
+      {offlineMode && (
+        <div className="offline-home-banner" role="status">
+          <span>当前处于离线模式 · 仅显示已缓存的 {videos.length} 集课程</span>
+          <div className="offline-home-actions">
+            <Link to="/settings/offline">缓存管理</Link>
+            <button type="button" onClick={load}>重试联网</button>
+          </div>
+        </div>
+      )}
 
       {authorFilter && (
         <div className="author-filter-banner">
@@ -211,7 +270,7 @@ export default function Home() {
         <div className="empty-feed"><Icon name="search" size={32} /><p>当前筛选条件下暂无课程</p><button type="button" onClick={() => setFilters(initialFilters)}>查看全部课程</button></div>
       ) : (
         <>
-          <div className="video-grid">{videos.slice(0, visibleCount).map((v, idx) => <VideoCard key={v.id || v.episode} video={v} eager={idx < 4} learned={learnedIds.has(String(v.id)) || learnedIds.has(String(v.episode))} />)}</div>
+          <div className="video-grid">{videos.slice(0, visibleCount).map((v, idx) => <VideoCard key={v.id || v.episode} video={v} eager={idx < 4} cached={cachedEpisodes.has(Number(v.episode))} learned={learnedIds.has(String(v.id)) || learnedIds.has(String(v.episode))} />)}</div>
           {visibleCount < videos.length && <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} />}
         </>
       )}

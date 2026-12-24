@@ -7,11 +7,14 @@ import { BRAND } from '../config/brand.js'
 import {
   cancelOfflineDownload,
   clearOfflineCache,
+  clearWebAssetCache,
   deleteOfflineEpisode,
   formatBytes,
+  getWebAssetCacheStats,
   listOfflineCache,
   subscribeOfflineEvents,
   supportsOfflineCache,
+  supportsWebAssetCache,
 } from '../lib/native.js'
 import './SettingsDetail.css'
 
@@ -45,13 +48,16 @@ export default function SettingsDetail({ user, onUserUpdate }) {
   const [toast, setToast] = useState({ type: '', text: '' })
   const currentDeviceId = useMemo(() => getOrCreateDeviceId(), [])
   const offlineSupported = useMemo(() => supportsOfflineCache(), [])
+  const webCacheSupported = useMemo(() => supportsWebAssetCache(), [])
   const [offlineData, setOfflineData] = useState(() => (offlineSupported ? listOfflineCache() : { totalBytes: 0, cachedCount: 0, items: [] }))
+  const [webCacheStats, setWebCacheStats] = useState(() => (webCacheSupported ? getWebAssetCacheStats() : { fileCount: 0, totalBytes: 0, ready: false }))
 
   useEffect(() => {
     if (section !== 'offline' || !offlineSupported) return undefined
     setOfflineData(listOfflineCache())
+    if (webCacheSupported) setWebCacheStats(getWebAssetCacheStats())
     return subscribeOfflineEvents(() => setOfflineData(listOfflineCache()))
-  }, [offlineSupported, section])
+  }, [offlineSupported, section, webCacheSupported])
 
   useEffect(() => {
     if (section !== 'devices') return
@@ -156,57 +162,85 @@ export default function SettingsDetail({ user, onUserUpdate }) {
       )}
 
       {section === 'offline' && (
-        <div className="settings-card">
-          {!offlineSupported ? (
-            <p className="muted">当前为网页端环境，离线视频缓存仅在 Android App 内提供。</p>
-          ) : <>
-            <div className="offline-summary">
-              <div>
-                <b>共 {offlineData.cachedCount || 0} 集已缓存</b>
-                <span>已占用本地存储 {formatBytes(offlineData.totalBytes)}</span>
+        <>
+          <div className="settings-card">
+            {!offlineSupported ? (
+              <p className="muted">当前为网页端环境，离线视频缓存仅在 Android App 内提供。</p>
+            ) : <>
+              <div className="offline-summary">
+                <div>
+                  <b>共 {offlineData.cachedCount || 0} 集已缓存</b>
+                  <span>已占用本地存储 {formatBytes(offlineData.totalBytes)}</span>
+                </div>
+                {(offlineData.items?.length > 0) && (
+                  <button
+                    type="button"
+                    className="offline-clear-btn"
+                    onClick={() => {
+                      if (!window.confirm('确定清空全部离线缓存视频吗？')) return
+                      clearOfflineCache()
+                      setOfflineData(listOfflineCache())
+                      setToast({ type: 'success', text: '已清空全部离线缓存' })
+                    }}
+                  >清空全部</button>
+                )}
               </div>
-              {(offlineData.items?.length > 0) && (
-                <button
-                  type="button"
-                  className="offline-clear-btn"
-                  onClick={() => {
-                    if (!window.confirm('确定清空全部离线缓存视频吗？')) return
-                    clearOfflineCache()
-                    setOfflineData(listOfflineCache())
-                    setToast({ type: 'success', text: '已清空全部离线缓存' })
-                  }}
-                >清空全部</button>
-              )}
+              {offlineData.items?.length ? offlineData.items.map((item) => (
+                <article key={item.episode} className="offline-row">
+                  <Link to={`/episode/${item.episode}`} className="offline-row-link">
+                    <span className="offline-ep-badge">EP {item.episode}</span>
+                    <div className="offline-row-info">
+                      <b>{item.title || `第 ${item.episode} 期`}</b>
+                      <span>
+                        {item.status === 'downloading'
+                          ? `正在缓存 ${item.progress || 0}%`
+                          : `${formatBytes(item.sizeBytes)} · ${item.hasEpisodeData ? '完整离线' : '联网打开一次可补齐离线字幕'} · ${formatDeviceDate(item.cachedAt)}`}
+                      </span>
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    className="device-delete"
+                    title={item.status === 'downloading' ? '取消下载' : '删除缓存'}
+                    onClick={() => {
+                      if (item.status === 'downloading') cancelOfflineDownload(item.episode)
+                      else { deleteOfflineEpisode(item.episode); setToast({ type: 'success', text: `已删除第 ${item.episode} 期缓存` }) }
+                      setOfflineData(listOfflineCache())
+                    }}
+                  >
+                    <Icon name={item.status === 'downloading' ? 'x' : 'trash'} size={16} />
+                  </button>
+                </article>
+              )) : <p className="muted" style={{ marginTop: 12 }}>还没有本地缓存，进入任意课程页点击视频右上角下载图标即可缓存。</p>}
+            </>}
+          </div>
+          {webCacheSupported && (
+            <div className="settings-card">
+              <div className="offline-summary offline-summary-plain">
+                <div>
+                  <b>应用静态资源缓存</b>
+                  <span>
+                    {webCacheStats.ready
+                      ? `已缓存 ${webCacheStats.fileCount || 0} 个文件（${formatBytes(webCacheStats.totalBytes)}）· 支持断网直接打开`
+                      : '首次联网加载后将自动缓存，断网可直接打开已缓存课程'}
+                  </span>
+                </div>
+                {webCacheStats.totalBytes > 0 && (
+                  <button
+                    type="button"
+                    className="offline-clear-btn"
+                    onClick={() => {
+                      if (!window.confirm('清理后下次联网打开将重新缓存网页静态资源，已缓存的视频不受影响，确定继续吗？')) return
+                      clearWebAssetCache()
+                      setWebCacheStats(getWebAssetCacheStats())
+                      setToast({ type: 'success', text: '已清理应用静态资源缓存' })
+                    }}
+                  >清理静态缓存</button>
+                )}
+              </div>
             </div>
-            {offlineData.items?.length ? offlineData.items.map((item) => (
-              <article key={item.episode} className="offline-row">
-                <Link to={`/episode/${item.episode}`} className="offline-row-link">
-                  <span className="offline-ep-badge">EP {item.episode}</span>
-                  <div className="offline-row-info">
-                    <b>{item.title || `第 ${item.episode} 期`}</b>
-                    <span>
-                      {item.status === 'downloading'
-                        ? `正在缓存 ${item.progress || 0}%`
-                        : `${formatBytes(item.sizeBytes)} · ${formatDeviceDate(item.cachedAt)}`}
-                    </span>
-                  </div>
-                </Link>
-                <button
-                  type="button"
-                  className="device-delete"
-                  title={item.status === 'downloading' ? '取消下载' : '删除缓存'}
-                  onClick={() => {
-                    if (item.status === 'downloading') cancelOfflineDownload(item.episode)
-                    else { deleteOfflineEpisode(item.episode); setToast({ type: 'success', text: `已删除第 ${item.episode} 期缓存` }) }
-                    setOfflineData(listOfflineCache())
-                  }}
-                >
-                  <Icon name={item.status === 'downloading' ? 'x' : 'trash'} size={16} />
-                </button>
-              </article>
-            )) : <p className="muted" style={{ marginTop: 12 }}>还没有本地缓存，进入任意课程页点击视频右上角下载图标即可缓存。</p>}
-          </>}
-        </div>
+          )}
+        </>
       )}
 
       {section === 'feedback' && (

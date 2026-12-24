@@ -129,12 +129,12 @@ app.use(express.static(webDistDir, {
       const baseExt = path.extname(filePath.slice(0, filePath.lastIndexOf('.')));
       if (PRECOMP_MIME[baseExt]) res.setHeader('Content-Type', PRECOMP_MIME[baseExt]);
     }
-    if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
+    if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('app-shell-manifest.json')) res.setHeader('Cache-Control', 'no-cache');
     else if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   },
 }));
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/media/')) return next();
+  if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/media/') || req.path.startsWith('/__echoclip_offline__/')) return next();
   if (hasWebIndex || fs.existsSync(webIndexHtml)) {
     res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(webIndexHtml);

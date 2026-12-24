@@ -9,6 +9,7 @@ import java.util.Locale
 class NativeBridge(
     context: Context,
     private val offlineManager: OfflineMediaManager,
+    private val webAssetCache: WebAssetCache,
     private val onThemeChanged: (String?, Boolean) -> Unit,
     private val onReloadRequested: () -> Unit,
     private val onAppReadyCallback: () -> Unit,
@@ -65,10 +66,18 @@ class NativeBridge(
     }
 
     @JavascriptInterface
-    fun getOfflineCapabilities(): String = "{\"supported\":true,\"version\":1}"
+    fun getOfflineCapabilities(): String =
+        "{\"supported\":true,\"version\":2,\"webAssetCache\":true,\"loopbackMedia\":true}"
 
     @JavascriptInterface
     fun getOfflineStatus(episode: Int): String = offlineManager.getEpisodeStatus(episode).toString()
+
+    @JavascriptInterface
+    fun getOfflineEpisodeData(episode: Int): String = offlineManager.getEpisodeData(episode)
+
+    @JavascriptInterface
+    fun saveOfflineEpisodeData(episode: Int, episodeJson: String, coverUrl: String): Boolean =
+        offlineManager.saveEpisodeData(episode, episodeJson, coverUrl)
 
     @JavascriptInterface
     fun listOfflineCache(): String = offlineManager.listAll().toString()
@@ -84,6 +93,12 @@ class NativeBridge(
 
     @JavascriptInterface
     fun clearOfflineCache(): Boolean = offlineManager.clearAll()
+
+    @JavascriptInterface
+    fun getWebAssetCacheStats(): String = webAssetCache.getStats().toString()
+
+    @JavascriptInterface
+    fun clearWebAssetCache(): Boolean = webAssetCache.clearAll()
 
     fun shutdown() {
         try {

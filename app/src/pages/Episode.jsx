@@ -23,7 +23,9 @@ import {
   cancelOfflineDownload,
   deleteOfflineEpisode,
   formatBytes,
+  getOfflineEpisodeData,
   getOfflineEpisodeStatus,
+  saveOfflineEpisodeData,
   startOfflineDownload,
   subscribeOfflineEvents,
   supportsOfflineCache,
@@ -248,12 +250,38 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setSentenceFavoriteIds({}); setIsVideoFavorite(false); setVideoFavoriteId(null); setIsVideoStudied(false)
     setIsInNotebook(false); setNbModal((m) => ({ ...m, open: false, target: null, message: null, name: '' }))
     setRecordingIndex(null); previousTimeRef.current = 0
+    const tryOfflineData = () => {
+      if (!offlineSupported || demoMode) return false
+      const offlineData = getOfflineEpisodeData(resolvedEpisode)
+      if (!offlineData) return false
+      if (active) {
+        setVideo(offlineData)
+        setActionMessage('当前离线 · 已加载本地缓存')
+        window.setTimeout(() => setActionMessage(''), 2000)
+      }
+      return true
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && tryOfflineData()) {
+      setLoading(false)
+      return () => { active = false }
+    }
     api.getVideoByEpisode(resolvedEpisode)
-      .then((r) => { if (active && r?.success && r.data) setVideo(r.data) })
-      .catch((err) => console.error('Failed to load video:', err))
+      .then((r) => {
+        if (!active || !r?.success || !r.data) return
+        setVideo(r.data)
+        if (offlineSupported && !demoMode && r.data.episode) {
+          const st = getOfflineEpisodeStatus(r.data.episode)
+          if (st.status === 'cached' && (!st.hasEpisodeData || !st.localCoverUrl)) {
+            saveOfflineEpisodeData(r.data.episode, r.data, r.data.cover || '')
+          }
+        }
+      })
+      .catch((err) => {
+        if (!tryOfflineData()) console.error('Failed to load video:', err)
+      })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [cancelPendingRestore, clock, resolvedEpisode])
+  }, [cancelPendingRestore, clock, demoMode, offlineSupported, resolvedEpisode])
 
   useEffect(() => {
     localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode)
@@ -411,7 +439,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const candidateLocalMediaUrl = useMemo(() => {
     if (!offlineSupported || demoMode || !video?.episode) return ''
     if (syncedOfflineStatus?.status !== 'cached' || !syncedOfflineStatus.localUrl) return ''
-    if (syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
     return syncedOfflineStatus.localUrl
   }, [demoMode, offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
 
@@ -463,7 +491,17 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     if (syncedOfflineStatus.status === 'cached') { setShowSettings(true); return }
     const videoUrl = playableMediaUrlOf(video)
     if (!videoUrl) return showActionMessage('暂无可缓存的视频地址')
-    const started = startOfflineDownload({ episode: ep, title: video.title || '', cover: video.cover || '', videoUrl })
+    const started = startOfflineDownload({
+      episode: ep,
+      title: video.title || '',
+      cover: video.cover || '',
+      videoUrl,
+      duration: video.duration || '',
+      category: video.category || '',
+      accent: video.accent || '',
+      level: Number(video.level || video.difficulty || 0),
+      episodeData: video,
+    })
     setOfflineStatus(started)
     if (started.status === 'downloading') showActionMessage('开始缓存本集视频…')
     else if (started.status === 'error') showActionMessage(started.message || '启动缓存失败')
@@ -879,13 +917,22 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                   >
                     <video
                       ref={mediaRef} className={videoHidden ? 'video-hidden' : undefined} src={activeMediaSrc}
-                      poster={video?.cover || ''} playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
+                      poster={syncedOfflineStatus.localCoverUrl || video?.cover || ''} playsInline webkit-playsinline="true" x5-video-player-type="h5" x5-playsinline="true" preload="auto"
                       onClick={handleVideoSurfaceClick}
                       onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); e.currentTarget.playbackRate = playbackRate; applyPendingLocalSwitch(e.currentTarget); applyPendingSeek(e.currentTarget) }}
                       onCanPlay={(e) => { if (pendingLocalSwitchRef.current && !e.currentTarget.seeking) applyPendingLocalSwitch(e.currentTarget); if (pendingRestoreRef.current && !e.currentTarget.seeking) applyPendingSeek(e.currentTarget) }}
                       onTimeUpdate={handleTimeUpdate} onSeeked={handleSeeked}
                       onPlay={() => setIsPlaying(true)} onPause={() => setIsPlaying(false)}
-                      onError={() => { if (activeLocalMediaUrl) { setLocalMediaFailedUrl(activeLocalMediaUrl); showActionMessage('本地缓存读取失败，已回退在线播放') } }}
+                      onError={(e) => {
+                        if (!activeLocalMediaUrl) return
+                        const code = e.currentTarget?.error?.code || 0
+                        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                          showActionMessage(`本地缓存读取失败（code=${code}）`)
+                          return
+                        }
+                        setLocalMediaFailedUrl(activeLocalMediaUrl)
+                        showActionMessage(`本地缓存读取失败（code=${code}），已回退在线播放`)
+                      }}
                       onEnded={() => {
                         setIsPlaying(false)
                         if (!demoMode && video?.id && !isVideoStudied) { setIsVideoStudied(true); repo.saveProgress(video.id, Math.max(0, transcript.length - 1), true).catch(() => {}) }

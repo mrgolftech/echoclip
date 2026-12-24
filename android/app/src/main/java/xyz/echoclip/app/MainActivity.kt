@@ -17,6 +17,8 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -25,10 +27,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
@@ -45,6 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: NativeBridge
     private lateinit var offlineManager: OfflineMediaManager
+    private lateinit var webAssetCache: WebAssetCache
     private var splashOverlay: SplashOverlayView? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -180,7 +185,7 @@ class MainActivity : AppCompatActivity() {
         s.displayZoomControls = false
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         s.userAgentString = "${s.userAgentString} EchoClipAndroid/${BuildConfig.VERSION_NAME}"
 
         CookieManager.getInstance().apply {
@@ -188,6 +193,10 @@ class MainActivity : AppCompatActivity() {
             setAcceptThirdPartyCookies(wv, true)
         }
 
+        webAssetCache = WebAssetCache(
+            context = this,
+            appUrl = BuildConfig.APP_URL,
+        )
         offlineManager = OfflineMediaManager(
             context = this,
             appUrl = BuildConfig.APP_URL,
@@ -203,6 +212,7 @@ class MainActivity : AppCompatActivity() {
         bridge = NativeBridge(
             context = this,
             offlineManager = offlineManager,
+            webAssetCache = webAssetCache,
             onThemeChanged = { mode, isDark ->
                 ThemePrefs.save(this, mode, isDark)
                 runOnUiThread {
@@ -238,7 +248,7 @@ class MainActivity : AppCompatActivity() {
             view: WebView,
             request: WebResourceRequest,
         ): WebResourceResponse? {
-            offlineManager.intercept(request)?.let { return it }
+            webAssetCache.intercept(request)?.let { return it }
             return super.shouldInterceptRequest(view, request)
         }
 
@@ -288,6 +298,66 @@ class MainActivity : AppCompatActivity() {
     private fun createWebChromeClient() = object : WebChromeClient() {
         override fun getDefaultVideoPoster(): Bitmap {
             return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        }
+
+        override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
+            if (isFinishing || isDestroyed) {
+                result.cancel()
+                return true
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.app_name)
+                .setMessage(message.orEmpty())
+                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
+        override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
+            if (isFinishing || isDestroyed) {
+                result.cancel()
+                return true
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.app_name)
+                .setMessage(message.orEmpty())
+                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
+        }
+
+        override fun onJsPrompt(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            defaultValue: String?,
+            result: JsPromptResult,
+        ): Boolean {
+            if (isFinishing || isDestroyed) {
+                result.cancel()
+                return true
+            }
+            val input = EditText(this@MainActivity).apply {
+                setText(defaultValue.orEmpty())
+                setSelection(text?.length ?: 0)
+            }
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            val wrap = FrameLayout(this@MainActivity).apply {
+                setPadding(pad, pad / 2, pad, 0)
+                addView(input)
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.app_name)
+                .setMessage(message.orEmpty())
+                .setView(wrap)
+                .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text?.toString().orEmpty()) }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                .setOnCancelListener { result.cancel() }
+                .show()
+            return true
         }
 
         override fun onPermissionRequest(request: PermissionRequest) {
@@ -398,6 +468,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         exitFullScreen()
+        if (::webAssetCache.isInitialized) webAssetCache.shutdown()
         if (::offlineManager.isInitialized) offlineManager.shutdown()
         if (::bridge.isInitialized) bridge.shutdown()
         if (::webView.isInitialized) {
