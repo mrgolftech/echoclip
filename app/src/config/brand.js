@@ -3,7 +3,7 @@ export const BRAND = {
   name: 'EchoClip',
   shortName: 'EchoClip',
   badge: 'STUDIO',
-  version: 'v1.0.0',
+  version: 'v1.0.1',
   tagline: '视频精听英语',
   description: '刷视频精听跟读，每一句都听懂',
   owner: 'David',

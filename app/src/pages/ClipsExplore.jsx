@@ -90,7 +90,7 @@ export default function ClipsExplore() {
         <form className="ce-search-form" onSubmit={(e) => { e.preventDefault(); openTerm(input) }}>
           <div className="ce-search-field">
             <Icon name="search" size={16} className="ce-search-icon" />
-            <input type="search" value={input} onChange={(e) => setInput(e.target.value)} placeholder="试试 figure out、come up with、literally、struggle with…" aria-label="输入英文表达搜索原声视频切片" />
+            <input type="search" value={input} onChange={(e) => setInput(e.target.value)} placeholder="搜索英文单词或短语，如 figure out…" aria-label="输入英文表达搜索原声视频切片" />
             {input && <button type="button" className="ce-clear-btn" aria-label="清空" onClick={() => setInput('')}><Icon name="x" size={15} /></button>}
           </div>
           <button type="submit" className="ce-search-submit"><Icon name="play" size={14} /><span>切片连播</span></button>

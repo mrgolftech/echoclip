@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { playWordAudio, unwrap } from '../lib/media-utils.js'
 import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
@@ -19,34 +19,29 @@ const ORDERS = [
 ]
 
 export default function VocabCenter() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const detailDeckId = searchParams.get('deck') || ''
   const audioRef = useRef(null)
   const [summary, setSummary] = useState(null)
   const [decks, setDecks] = useState([])
-  const [activeDeckId, setActiveDeckId] = useState(() => {
+  const [recentDeckId, setRecentDeckId] = useState(() => {
     try { return localStorage.getItem(DECK_KEY) || 'recurring' } catch { return 'recurring' }
   })
   const [dailyGoal, setDailyGoal] = useState(() => {
-    try {
-      const n = Number(localStorage.getItem(GOAL_KEY))
-      return GOALS.includes(n) ? n : 15
-    } catch { return 15 }
+    try { const n = Number(localStorage.getItem(GOAL_KEY)); return GOALS.includes(n) ? n : 15 } catch { return 15 }
   })
   const [orderMode, setOrderMode] = useState(() => {
-    try {
-      const o = localStorage.getItem(ORDER_KEY)
-      return ORDERS.some((x) => x.id === o) ? o : 'freq'
-    } catch { return 'freq' }
+    try { const o = localStorage.getItem(ORDER_KEY); return ORDERS.some((x) => x.id === o) ? o : 'freq' } catch { return 'freq' }
   })
   const [loading, setLoading] = useState(true)
   const [offlineError, setOfflineError] = useState(() => isDeviceOffline())
-  const [sessionState, setSessionState] = useState(null) // { deckTitle, items }
-  const [starting, setStarting] = useState(false)
-  const [browseOpen, setBrowseOpen] = useState(false)
-  const [browseFilter, setBrowseFilter] = useState('all')
-  const [browseQuery, setBrowseQuery] = useState('')
-  const [browsePage, setBrowsePage] = useState(1)
-  const [browseData, setBrowseData] = useState({ total: 0, items: [] })
-  const [browseLoading, setBrowseLoading] = useState(false)
+  const [sessionState, setSessionState] = useState(null)
+  const [startingDeckId, setStartingDeckId] = useState('')
+  const [wordFilter, setWordFilter] = useState('all')
+  const [wordQuery, setWordQuery] = useState('')
+  const [wordPage, setWordPage] = useState(1)
+  const [wordData, setWordData] = useState({ total: 0, items: [] })
+  const [wordLoading, setWordLoading] = useState(false)
   const [clipsTerm, setClipsTerm] = useState('')
 
   const loadDecks = useCallback(async () => {
@@ -57,54 +52,54 @@ export default function VocabCenter() {
       setDecks(Array.isArray(data.decks) ? data.decks : [])
     } catch (err) {
       if (err?.offline || isDeviceOffline()) setOfflineError(true)
-    } finally {
-      setLoading(false)
-    }
+    } finally { setLoading(false) }
   }, [])
 
   useEffect(() => { loadDecks() }, [loadDecks])
 
   const loadWords = useCallback(async (deckId, filter, q, page) => {
-    setBrowseLoading(true)
+    setWordLoading(true)
     try {
       const data = unwrap(await api.getVocabDeckWords(deckId, { filter, q, page, pageSize: 20 }), {})
-      setBrowseData({ total: Number(data.total || 0), items: Array.isArray(data.items) ? data.items : [] })
+      setWordData({ total: Number(data.total || 0), items: Array.isArray(data.items) ? data.items : [] })
     } catch {
-      setBrowseData({ total: 0, items: [] })
-    } finally {
-      setBrowseLoading(false)
-    }
+      setWordData({ total: 0, items: [] })
+    } finally { setWordLoading(false) }
   }, [])
 
   useEffect(() => {
-    if (!browseOpen) return
+    if (!detailDeckId) return
     const timer = window.setTimeout(() => {
-      loadWords(activeDeckId, browseFilter, browseQuery.trim(), browsePage)
-    }, browseQuery ? 220 : 0)
+      loadWords(detailDeckId, wordFilter, wordQuery.trim(), wordPage)
+    }, wordQuery ? 220 : 0)
     return () => window.clearTimeout(timer)
-  }, [browseOpen, activeDeckId, browseFilter, browseQuery, browsePage, loadWords])
+  }, [detailDeckId, wordFilter, wordQuery, wordPage, loadWords])
 
-  const selectDeck = (id) => {
-    setActiveDeckId(id)
-    setBrowsePage(1)
+  const rememberDeck = (id) => {
+    setRecentDeckId(id)
     try { localStorage.setItem(DECK_KEY, id) } catch {}
   }
 
-  const updateGoal = (g) => {
-    setDailyGoal(g)
-    try { localStorage.setItem(GOAL_KEY, String(g)) } catch {}
+  const openDeckDetail = (id) => {
+    rememberDeck(id)
+    setWordFilter('all')
+    setWordQuery('')
+    setWordPage(1)
+    setSearchParams({ deck: id })
   }
 
-  const updateOrder = (o) => {
-    setOrderMode(o)
-    try { localStorage.setItem(ORDER_KEY, o) } catch {}
-  }
+  const closeDeckDetail = () => setSearchParams({})
+  const updateGoal = (g) => { setDailyGoal(g); try { localStorage.setItem(GOAL_KEY, String(g)) } catch {} }
+  const updateOrder = (o) => { setOrderMode(o); try { localStorage.setItem(ORDER_KEY, o) } catch {} }
 
-  const activeDeck = decks.find((d) => d.id === activeDeckId) || decks[0] || null
+  const recentDeck = decks.find((d) => d.id === recentDeckId) || decks[0] || null
+  const detailDeck = detailDeckId ? (decks.find((d) => d.id === detailDeckId) || null) : null
+  const totalDue = decks.reduce((s, d) => s + Number(d.due || 0), 0)
 
-  const startSession = async (deck = activeDeck) => {
-    if (!deck || starting) return
-    setStarting(true)
+  const startSession = async (deck) => {
+    if (!deck || startingDeckId) return
+    rememberDeck(deck.id)
+    setStartingDeckId(deck.id)
     try {
       const data = unwrap(await api.getVocabSession(deck.id, { newLimit: dailyGoal, reviewLimit: 20, order: orderMode }), {})
       const items = Array.isArray(data.items) ? data.items : []
@@ -115,9 +110,7 @@ export default function VocabCenter() {
       setSessionState({ deckId: deck.id, deckTitle: deck.title, items })
     } catch (err) {
       window.alert(err?.message || '生成背词计划失败，请稍后重试')
-    } finally {
-      setStarting(false)
-    }
+    } finally { setStartingDeckId('') }
   }
 
   if (sessionState) {
@@ -127,9 +120,9 @@ export default function VocabCenter() {
           key={sessionState.deckId + '-' + sessionState.items.length}
           deckTitle={sessionState.deckTitle}
           initialItems={sessionState.items}
-          onExit={() => { setSessionState(null); loadDecks() }}
+          onExit={() => { setSessionState(null); loadDecks(); if (detailDeckId) loadWords(detailDeckId, wordFilter, wordQuery.trim(), wordPage) }}
           onRestart={() => {
-            const target = decks.find((d) => d.id === sessionState.deckId) || activeDeck
+            const target = decks.find((d) => d.id === sessionState.deckId) || recentDeck
             setSessionState(null)
             if (target) startSession(target)
           }}
@@ -138,99 +131,66 @@ export default function VocabCenter() {
     )
   }
 
-  const totalPages = Math.max(1, Math.ceil(browseData.total / 20))
+  if (detailDeckId) {
+    const deck = detailDeck || { id: detailDeckId, title: '词书详情', subtitle: '', tag: '词书', total: 0, mastered: 0, learned: 0, due: 0 }
+    const pct = deck.total > 0 ? Math.min(100, Math.round((deck.mastered / deck.total) * 100)) : 0
+    const totalPages = Math.max(1, Math.ceil(wordData.total / 20))
 
-  return (
-    <section className="vc-page">
-      <nav className="vc-subnav" aria-label="背词与语料快捷入口">
-        <span className="vc-subnav-link active"><Icon name="graduationCap" size={15} /><span>词书背词</span></span>
-        <Link to="/notebooks" className="vc-subnav-link"><Icon name="bookOpen" size={15} /><span>我的复习本</span></Link>
-        <Link to="/favorites" className="vc-subnav-link"><Icon name="heart" size={15} /><span>收藏语料</span></Link>
-      </nav>
-
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，词书背词需联网同步进度</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+    return (
+      <section className="vc-page">
+        <div className="vc-detail-bar">
+          <button type="button" className="vc-back-btn" onClick={closeDeckDetail}><Icon name="arrowLeft" size={15} /><span>全部词书</span></button>
+          <span className="vc-deck-tag">{deck.tag}</span>
         </div>
-      )}
 
-      <header className="vc-hero">
-        <div className="vc-hero-left">
-          <div className="vc-hero-eyebrow"><Icon name="graduationCap" size={14} /><span>原声视频语境背词</span></div>
-          <h1>{activeDeck ? activeDeck.title : '全库精编词书'}</h1>
-          <div className="vc-hero-stats">
-            <span className="vc-hero-stat accent"><strong>{summary?.today_reviewed ?? 0}</strong><span>今日已练</span></span>
-            <span className="vc-hero-stat"><strong>{summary?.total_mastered ?? 0}</strong><span>已掌握 / {(summary?.total_words ?? 0).toLocaleString()}</span></span>
-            <span className="vc-hero-stat"><strong>{(summary?.total_phrases ?? 0).toLocaleString()}</strong><span>地道短语库</span></span>
-          </div>
-        </div>
-        <div className="vc-hero-right">
-          <div className="vc-goal-row">
-            <span>出词顺序</span>
-            <div className="vc-goal-seg">{ORDERS.map((o) => (
-              <button key={o.id} type="button" className={orderMode === o.id ? 'active' : ''} onClick={() => updateOrder(o.id)}>{o.label}</button>
-            ))}</div>
-          </div>
-          <div className="vc-goal-row">
-            <span>每组新词</span>
-            <div className="vc-goal-seg">{GOALS.map((g) => (
-              <button key={g} type="button" className={dailyGoal === g ? 'active' : ''} onClick={() => updateGoal(g)}>{g}</button>
-            ))}</div>
-          </div>
-          <button type="button" className="vc-start-btn" disabled={loading || starting || !activeDeck} onClick={() => startSession(activeDeck)}>
-            <Icon name="play" size={15} />
-            <span>{starting ? '生成计划中…' : activeDeck?.due > 0 ? `开始背词（含 ${activeDeck.due} 待复习）` : '开始今日背词'}</span>
-          </button>
-        </div>
-      </header>
-
-      <div className="vc-sec-head">
-        <h2>选择内置词书</h2>
-        <span>每张背词卡均可一键观看多集母语者原声视频切片</span>
-      </div>
-
-      <div className="vc-deck-grid">
-        {decks.map((d) => {
-          const pct = d.total > 0 ? Math.min(100, Math.round((d.mastered / d.total) * 100)) : 0
-          const isActive = activeDeck?.id === d.id
-          return (
-            <div key={d.id} role="button" tabIndex={0} className={`vc-deck-card${isActive ? ' active' : ''}`} onClick={() => selectDeck(d.id)} onKeyDown={(e) => { if (e.key === 'Enter') selectDeck(d.id) }}>
-              <div className="vc-deck-top">
-                <span className="vc-deck-tag">{d.tag}</span>
-                {d.due > 0 && <span className="vc-deck-due">{d.due} 待复习</span>}
-              </div>
-              <h3>{d.title}</h3>
-              <p>{d.subtitle}</p>
-              <div className="vc-deck-bar-wrap">
-                <div className="vc-deck-bar"><div className="vc-deck-bar-fill" style={{ width: `${pct}%` }} /></div>
-                <div className="vc-deck-foot">
-                  <span>已掌握 {d.mastered} / {d.total.toLocaleString()}</span>
-                  <button type="button" className="vc-browse-btn" onClick={(e) => { e.stopPropagation(); selectDeck(d.id); setBrowseOpen(true) }}>词表</button>
-                </div>
-              </div>
+        <header className="vc-detail-hero">
+          <div className="vc-detail-left">
+            <h1>{deck.title}</h1>
+            <p>{deck.subtitle}</p>
+            <div className="vc-stats-row">
+              <span className="vc-stat accent"><strong>{deck.mastered}</strong><span>已掌握 / {deck.total.toLocaleString()}</span></span>
+              <span className="vc-stat"><strong>{Math.max(0, deck.learned - deck.mastered)}</strong><span>学习中</span></span>
+              {deck.due > 0 && <span className="vc-stat accent"><strong>{deck.due}</strong><span>待复习</span></span>}
             </div>
-          )
-        })}
-      </div>
+            <div className="vc-deck-bar"><div className="vc-deck-bar-fill" style={{ width: `${pct}%` }} /></div>
+          </div>
 
-      {browseOpen && activeDeck && (
+          <div className="vc-detail-right">
+            <div className="vc-goal-row">
+              <span>出词顺序</span>
+              <div className="vc-goal-seg">{ORDERS.map((o) => (
+                <button key={o.id} type="button" className={orderMode === o.id ? 'active' : ''} onClick={() => updateOrder(o.id)}>{o.label}</button>
+              ))}</div>
+            </div>
+            <div className="vc-goal-row">
+              <span>每组新词</span>
+              <div className="vc-goal-seg">{GOALS.map((g) => (
+                <button key={g} type="button" className={dailyGoal === g ? 'active' : ''} onClick={() => updateGoal(g)}>{g}</button>
+              ))}</div>
+            </div>
+            <button type="button" className="vc-start-btn" disabled={Boolean(startingDeckId)} onClick={() => startSession(deck)}>
+              <Icon name="play" size={15} />
+              <span>{startingDeckId === deck.id ? '生成计划中…' : deck.due > 0 ? `开始背词（含 ${deck.due} 待复习）` : '开始背词'}</span>
+            </button>
+          </div>
+        </header>
+
         <section className="vc-words-panel">
           <div className="vc-words-bar">
             <div className="vc-words-filters">
               {[['all', '全部'], ['unseen', '未学'], ['learning', '学习中'], ['mastered', '已掌握']].map(([id, lbl]) => (
-                <button key={id} type="button" className={`vc-filter-btn${browseFilter === id ? ' active' : ''}`} onClick={() => { setBrowseFilter(id); setBrowsePage(1) }}>{lbl}</button>
+                <button key={id} type="button" className={`vc-filter-btn${wordFilter === id ? ' active' : ''}`} onClick={() => { setWordFilter(id); setWordPage(1) }}>{lbl}</button>
               ))}
             </div>
-            <input type="search" className="vc-word-search" value={browseQuery} onChange={(e) => { setBrowseQuery(e.target.value); setBrowsePage(1) }} placeholder={`在「${activeDeck.title}」中搜词…`} />
+            <input type="search" className="vc-word-search" value={wordQuery} onChange={(e) => { setWordQuery(e.target.value); setWordPage(1) }} placeholder={`搜索「${deck.title}」词条…`} />
           </div>
-          {browseLoading ? (
+          {wordLoading ? (
             <div className="vc-loading">加载词表中…</div>
-          ) : browseData.items.length === 0 ? (
+          ) : wordData.items.length === 0 ? (
             <div className="vc-loading">当前筛选下暂无词条</div>
           ) : (
             <div className="vc-word-list">
-              {browseData.items.map((w) => (
+              {wordData.items.map((w) => (
                 <div className="vc-word-row" key={w.word}>
                   <div className="vc-word-main">
                     <div className="vc-word-line">
@@ -249,17 +209,92 @@ export default function VocabCenter() {
               ))}
             </div>
           )}
-          {browseData.total > 20 && (
+          {wordData.total > 20 && (
             <div className="vc-pager">
-              <button type="button" className="vc-row-btn" disabled={browsePage <= 1} onClick={() => setBrowsePage((p) => p - 1)}>上一页</button>
-              <span>第 {browsePage} / {totalPages} 页（共 {browseData.total.toLocaleString()} 词）</span>
-              <button type="button" className="vc-row-btn" disabled={browsePage >= totalPages} onClick={() => setBrowsePage((p) => p + 1)}>下一页</button>
+              <button type="button" className="vc-row-btn" disabled={wordPage <= 1} onClick={() => setWordPage((p) => p - 1)}>上一页</button>
+              <span>第 {wordPage} / {totalPages} 页（共 {wordData.total.toLocaleString()} 词）</span>
+              <button type="button" className="vc-row-btn" disabled={wordPage >= totalPages} onClick={() => setWordPage((p) => p + 1)}>下一页</button>
             </div>
           )}
         </section>
+
+        <ContextClipsModal open={Boolean(clipsTerm)} term={clipsTerm} onClose={() => setClipsTerm('')} />
+      </section>
+    )
+  }
+
+  return (
+    <section className="vc-page">
+      <nav className="vc-subnav" aria-label="背词与语料快捷入口">
+        <span className="vc-subnav-link active"><Icon name="graduationCap" size={15} /><span>词书背词</span></span>
+        <Link to="/notebooks" className="vc-subnav-link"><Icon name="bookOpen" size={15} /><span>我的复习本</span></Link>
+        <Link to="/favorites" className="vc-subnav-link"><Icon name="heart" size={15} /><span>收藏语料</span></Link>
+      </nav>
+
+      {offlineError && (
+        <div className="offline-page-banner" role="status">
+          <span>当前处于离线模式，词书背词需联网同步进度</span>
+          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
+        </div>
       )}
 
-      <ContextClipsModal open={Boolean(clipsTerm)} term={clipsTerm} onClose={() => setClipsTerm('')} />
+      <header className="vc-overview">
+        <div className="vc-overview-left">
+          <div className="vc-overview-title">
+            <h1>背词计划</h1>
+            <span className="vc-eyebrow"><Icon name="film" size={12} /><span>原声切片联动</span></span>
+          </div>
+          <div className="vc-stats-row">
+            <span className="vc-stat accent"><strong>{summary?.today_reviewed ?? 0}</strong><span>今日已练</span></span>
+            <span className="vc-stat"><strong>{summary?.total_mastered ?? 0}</strong><span>已掌握 / {(summary?.total_words ?? 0).toLocaleString()}</span></span>
+            {totalDue > 0 && <span className="vc-stat accent"><strong>{totalDue}</strong><span>待复习</span></span>}
+          </div>
+        </div>
+        {recentDeck && (
+          <button type="button" className="vc-continue-btn" disabled={loading || Boolean(startingDeckId)} onClick={() => startSession(recentDeck)}>
+            <Icon name="play" size={14} />
+            <span>{startingDeckId === recentDeck.id ? '生成计划中…' : `继续背 · ${recentDeck.title}`}</span>
+          </button>
+        )}
+      </header>
+
+      <div className="vc-sec-head">
+        <h2>全部内置词书</h2>
+        <span>点击词书查看词表与计划，或直接点击每张卡片的「开始背词」</span>
+      </div>
+
+      <div className="vc-deck-grid">
+        {decks.map((d) => {
+          const pct = d.total > 0 ? Math.min(100, Math.round((d.mastered / d.total) * 100)) : 0
+          const isRecent = recentDeck?.id === d.id
+          return (
+            <article key={d.id} role="button" tabIndex={0} className={`vc-deck-card${isRecent ? ' is-recent' : ''}`} onClick={() => openDeckDetail(d.id)} onKeyDown={(e) => { if (e.key === 'Enter') openDeckDetail(d.id) }}>
+              <div className="vc-deck-top">
+                <span className="vc-deck-tag">{d.tag}</span>
+                {d.due > 0 && <span className="vc-deck-due">{d.due} 待复习</span>}
+              </div>
+              <h3>{d.title}</h3>
+              <p>{d.subtitle}</p>
+              <div className="vc-deck-progress">
+                <div className="vc-deck-bar"><div className="vc-deck-bar-fill" style={{ width: `${pct}%` }} /></div>
+                <div className="vc-deck-meta">
+                  <span>已掌握 {d.mastered} / {d.total.toLocaleString()}</span>
+                  <span>{pct}%</span>
+                </div>
+              </div>
+              <div className="vc-deck-actions">
+                <button type="button" className="vc-deck-detail-btn" onClick={(e) => { e.stopPropagation(); openDeckDetail(d.id) }}>
+                  <span>词表与设置</span><Icon name="chevronRight" size={14} />
+                </button>
+                <button type="button" className="vc-deck-play-btn" disabled={Boolean(startingDeckId)} onClick={(e) => { e.stopPropagation(); startSession(d) }}>
+                  <Icon name="play" size={13} />
+                  <span>{startingDeckId === d.id ? '加载中…' : '开始背词'}</span>
+                </button>
+              </div>
+            </article>
+          )
+        })}
+      </div>
     </section>
   )
 }
