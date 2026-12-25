@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { PRIMARY_NAV_ITEMS } from '../lib/navigation.js'
+import { PRIMARY_NAV_ITEMS, SIDEBAR_NAV_GROUPS } from '../lib/navigation.js'
 import { BRAND } from '../config/brand.js'
 import { subscribeThemeChange, toggleThemeMode } from '../lib/theme.js'
 import { Icon } from './Icons.jsx'
@@ -58,10 +58,18 @@ export default function Navbar({ user, collapsed = false, onToggleCollapsed, onL
 
     <aside className={'sidebar ' + (collapsed ? 'collapsed' : '')}>
       <nav className="sidebar-nav" aria-label="主导航">
-        {PRIMARY_NAV_ITEMS.map((item) => (
-          <Link key={item.to} to={item.to} title={collapsed ? item.label : undefined} className={'side-link ' + (active(item.to) ? 'active' : '')}>
-            <Icon name={item.icon} size={20} strokeWidth={active(item.to) ? 2.2 : 1.8} /><span>{item.label}</span>
-          </Link>
+        {SIDEBAR_NAV_GROUPS.map((group, gi) => (
+          <div className="sidebar-group" key={group.title}>
+            {gi > 0 && <div className="sidebar-group-sep" />}
+            <span className="sidebar-group-title">{group.title}</span>
+            {group.items.map((item) => (
+              <Link key={item.to} to={item.to} title={collapsed ? item.label : undefined} className={'side-link ' + (active(item.to) ? 'active' : '')}>
+                <Icon name={item.icon} size={20} strokeWidth={active(item.to) ? 2.2 : 1.8} />
+                <span className="side-link-label">{item.label}</span>
+                <span className="side-link-short">{item.shortLabel || item.label}</span>
+              </Link>
+            ))}
+          </div>
         ))}
       </nav>
       <div className="sidebar-divider" />

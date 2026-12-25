@@ -4,6 +4,8 @@ import api from '../services/api'
 import { escapeRegex, unwrap } from '../lib/media-utils.js'
 import { formatPlaybackTime } from '../lib/episode-player.js'
 import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { Icon } from '../components/Icons.jsx'
+import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import './Search.css'
 
 function highlightText(text, term) {
@@ -20,6 +22,7 @@ export default function Search() {
   const [result, setResult] = useState({ items: [], total: 0, videoCount: 0 })
   const [loading, setLoading] = useState(false)
   const [offlineError, setOfflineError] = useState(() => isDeviceOffline())
+  const [clipsState, setClipsState] = useState({ open: false, term: '', initialClipId: '' })
 
   useEffect(() => {
     const term = params.get('q') || ''
@@ -45,6 +48,10 @@ export default function Search() {
   const activeQuery = params.get('q') || ''
   const submit = (e) => { e.preventDefault(); const t = query.trim(); if (t) setParams({ q: t }) }
   const clearSearch = () => { setQuery(''); setResult({ items: [], total: 0, videoCount: 0 }); setParams({}) }
+  const openClips = (initialClipId = '') => {
+    if (!activeQuery.trim()) return
+    setClipsState({ open: true, term: activeQuery.trim(), initialClipId })
+  }
 
   return (
     <section className="search-page">
@@ -59,7 +66,16 @@ export default function Search() {
           {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
         </div>
       )}
-      {activeQuery && <p className="results-count">{loading ? '搜索中…' : '找到 ' + result.total + ' 条字幕 · ' + result.videoCount + ' 个视频'}</p>}
+      {activeQuery && (
+        <div className="results-toolbar">
+          <p className="results-count">{loading ? '搜索中…' : '找到 ' + result.total + ' 条字幕 · ' + result.videoCount + ' 个视频'}</p>
+          {!loading && result.items.length > 0 && (
+            <button type="button" className="results-clips-btn" onClick={() => openClips('')}>
+              <Icon name="film" size={15} /><span>原声切片连播</span>
+            </button>
+          )}
+        </div>
+      )}
       {!loading && result.items.length > 0 && (
         <div className="results-list">{result.items.map((item) => (
           <article className="result-card" key={item.video_id || item.episode}>
@@ -69,17 +85,29 @@ export default function Search() {
             </Link>
             <div className="result-hits">{(item.hits || []).slice(0, 3).map((hit, idx) => {
               const sIdx = hit.sub_index ?? hit.subtitle_index ?? hit.index ?? idx
+              const clipId = `${item.episode}:${sIdx}`
               return (
-                <Link className="result-hit" key={sIdx + '-' + idx} to={'/episode/' + item.episode + '?type=sentence&index=' + sIdx}>
-                  <time>{formatPlaybackTime(hit.start_sec ?? hit.start)}</time>
-                  <span><span className="result-hit-en">{highlightText(hit.en_text || hit.text, activeQuery)}</span><span className="result-hit-cn">{highlightText(hit.cn_text || hit.zh_text, activeQuery)}</span></span>
-                </Link>
+                <div className="result-hit-row" key={sIdx + '-' + idx}>
+                  <Link className="result-hit" to={'/episode/' + item.episode + '?type=sentence&index=' + sIdx}>
+                    <time>{formatPlaybackTime(hit.start_sec ?? hit.start)}</time>
+                    <span><span className="result-hit-en">{highlightText(hit.en_text || hit.text, activeQuery)}</span><span className="result-hit-cn">{highlightText(hit.cn_text || hit.zh_text, activeQuery)}</span></span>
+                  </Link>
+                  <button type="button" className="result-hit-play" title="从这句开始切片连播" aria-label="原声切片播放" onClick={() => openClips(clipId)}>
+                    <Icon name="play" size={13} />
+                  </button>
+                </div>
               )
             })}</div>
           </article>
         ))}</div>
       )}
       {!loading && activeQuery && result.items.length === 0 && <div className="empty-state"><h2>没有找到相关结果</h2><p>换一个英文单词或短语试试。</p></div>}
+      <ContextClipsModal
+        open={clipsState.open}
+        term={clipsState.term}
+        initialClipId={clipsState.initialClipId}
+        onClose={() => setClipsState((s) => ({ ...s, open: false }))}
+      />
     </section>
   )
 }

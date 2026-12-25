@@ -35,6 +35,7 @@ import { Icon } from '../components/Icons.jsx'
 import { PlayerIcon } from '../components/episode/EpisodeIcons.jsx'
 import { CueProgressBar, PlayerProgressBar, PlayerToolbar } from '../components/episode/PlayerControls.jsx'
 import { ActiveCueWords, ClozeCue, RecordingControls, TranscriptPanel } from '../components/episode/TranscriptPanel.jsx'
+import DictationStudio from '../components/episode/DictationStudio.jsx'
 import EpisodeOverlays from '../components/episode/EpisodeModals.jsx'
 import './Episode.css'
 
@@ -133,6 +134,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [selectedVocabIndex, setSelectedVocabIndex] = useState(null)
   const [vocabDetail, setVocabDetail] = useState(null)
   const [dictModal, setDictModal] = useState({ open: false, term: '', data: null, loading: false, error: '' })
+  const [clipsModal, setClipsModal] = useState({ open: false, term: '' })
   const [showSettings, setShowSettings] = useState(false)
   const [showDownloadOptions, setShowDownloadOptions] = useState(false)
   const [showNoteSheet, setShowNoteSheet] = useState(false)
@@ -154,11 +156,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [recordedIndices, setRecordedIndices] = useState(() => new Set())
   const [playingRecordingIndex, setPlayingRecordingIndex] = useState(null)
   const [actionMessage, setActionMessage] = useState('')
-  const [dictationText, setDictationText] = useState('')
-  const [dictationFeedback, setDictationFeedback] = useState(null)
   const [dictatedIndices, setDictatedIndices] = useState(() => new Set())
-  const [showDictationInitials, setShowDictationInitials] = useState(false)
-  const [showDictationChinese, setShowDictationChinese] = useState(false)
   const [themeMode, setThemeMode] = useState(getStoredTheme)
   const [mobilePlayerSize, setMobilePlayerSize] = useState({ width: null, height: null })
   const [controlsVisible, setControlsVisible] = useState(true)
@@ -169,7 +167,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const mediaRef = useRef(null), hideControlsTimerRef = useRef(null), manualHideAtRef = useRef(0)
   const wordAudioRef = useRef(null), playerContainerRef = useRef(null), transcriptItemRefs = useRef(new Map())
-  const previousTimeRef = useRef(0), pendingRestoreRef = useRef(null), abRangeRef = useRef(null)
+  const previousTimeRef = useRef(0), pendingRestoreRef = useRef(null), abRangeRef = useRef(null), tempSliceRef = useRef(null)
   const lastSubtitleModeRef = useRef(MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? studyMode : 'dual')
   const isPlayingRef = useRef(false), currentCueIndexRef = useRef(0)
   const mediaRecorderRef = useRef(null), mediaStreamRef = useRef(null)
@@ -364,8 +362,6 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     try { const s = JSON.parse(localStorage.getItem('dictationStatus_' + video.id) || '[]'); setDictatedIndices(new Set(Array.isArray(s) ? s : [])) }
     catch { setDictatedIndices(new Set()) }
   }, [video?.id])
-
-  useEffect(() => { setDictationText(''); setDictationFeedback(null) }, [currentCueIndex])
 
   useEffect(() => {
     if (!video?.id) { setRecordedIndices(new Set()); recordingBlobsRef.current = {}; return undefined }
@@ -730,18 +726,56 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     catch { showActionMessage('笔记删除失败') } finally { setNoteSaving(false) }
   }, [noteSaving, noteTargetIndex, repo, showActionMessage, video?.id])
 
-  const submitDictation = useCallback(() => {
-    const idx = currentCueIndexRef.current, cue = transcript[idx]
-    if (!cue || !dictationText.trim()) return
-    const norm = (v) => v.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
-    const correct = norm(dictationText) === norm(cue.text || '')
-    setDictationFeedback({ correct, expected: cue.text })
-    if (!correct || dictatedIndices.has(idx)) return
-    const next = new Set([...dictatedIndices, idx]); setDictatedIndices(next)
-    if (video?.id) localStorage.setItem('dictationStatus_' + video.id, JSON.stringify([...next]))
-    const t = new Date(), k = `bb_dict_today_${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`
-    localStorage.setItem(k, String((Number.parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1))
-  }, [dictatedIndices, dictationText, transcript, video?.id])
+  const markCueDictated = useCallback((idx) => {
+    setDictatedIndices((prev) => {
+      if (prev.has(idx)) return prev
+      const next = new Set([...prev, idx])
+      if (video?.id) localStorage.setItem('dictationStatus_' + video.id, JSON.stringify([...next]))
+      const t = new Date(), k = `bb_dict_today_${t.getFullYear()}-${t.getMonth() + 1}-${t.getDate()}`
+      localStorage.setItem(k, String((Number.parseInt(localStorage.getItem(k) || '0', 10) || 0) + 1))
+      return next
+    })
+  }, [video?.id])
+
+  const playCurrentCueSlow = useCallback(() => {
+    const cue = transcript[currentCueIndexRef.current], m = mediaRef.current
+    if (!cue || !m) return
+    tempSliceRef.current = { end: (Number(cue.end) || 0) + 0.12, restoreRate: playbackRate }
+    m.playbackRate = 0.75
+    m.currentTime = Number(cue.start) || 0
+    previousTimeRef.current = m.currentTime
+    clock.set(m.currentTime)
+    m.play().catch(() => {})
+  }, [clock, playbackRate, transcript])
+
+  const playWordSlice = useCallback((startSec, endSec, word) => {
+    const m = mediaRef.current
+    const s = Number(startSec), e = Number(endSec)
+    if (m && Number.isFinite(s) && Number.isFinite(e) && e > s) {
+      const sliceStart = Math.max(0, s - 0.08)
+      tempSliceRef.current = { end: e + 0.14, restoreRate: playbackRate }
+      m.playbackRate = 0.75
+      m.currentTime = sliceStart
+      previousTimeRef.current = sliceStart
+      clock.set(sliceStart)
+      m.play().catch(() => {})
+      return
+    }
+    if (word) playDictAudio(word, wordAudioRef, 'us')
+  }, [clock, playbackRate])
+
+  const vocabWordSet = useMemo(() => {
+    const set = new Set()
+    for (const item of (video?.vocab || [])) {
+      const w = String(item?.word || '').trim().toLowerCase()
+      if (!w) continue
+      w.split(/\s+/).forEach((part) => {
+        const clean = part.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '')
+        if (clean.length >= 3) set.add(clean)
+      })
+    }
+    return set
+  }, [video?.vocab])
 
   const openDictationAt = useCallback((idx) => { setCurrentCueIndex(idx); setStudyMode('dictation') }, [])
   const selectPlaybackRate = useCallback((rate) => {
@@ -794,19 +828,30 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       pendingRestoreRef.current = null
     }
     const time = m.currentTime, idx = currentCueIndexRef.current, cue = transcript[idx]
+    const slice = tempSliceRef.current
+    if (slice) {
+      clock.set(time)
+      if (time >= slice.end) {
+        tempSliceRef.current = null
+        m.pause()
+        m.playbackRate = slice.restoreRate ?? playbackRate
+      }
+      previousTimeRef.current = time
+      return
+    }
     const loopTarget = resolveLoopTarget({ currentTime: time, cue, singleLoop, abRange: abRangeRef.current })
     if (loopTarget !== null) {
       m.currentTime = loopTarget; previousTimeRef.current = loopTarget; clock.set(loopTarget)
       setCurrentCueIndex(findActiveCueIndex(transcript, loopTarget)); return
     }
-    if (pauseAtEnd && cue && shouldPauseAtCueEnd({ previousTime: previousTimeRef.current, currentTime: time, cueEnd: cue.end })) {
+    if ((pauseAtEnd || studyMode === 'dictation') && cue && shouldPauseAtCueEnd({ previousTime: previousTimeRef.current, currentTime: time, cueEnd: cue.end })) {
       m.pause(); m.currentTime = cue.end; clock.set(cue.end); previousTimeRef.current = cue.end; return
     }
     clock.set(time)
     const nextIdx = findActiveCueIndex(transcript, time, idx)
     if (nextIdx !== idx) setCurrentCueIndex(nextIdx)
     previousTimeRef.current = time
-  }, [applyPendingSeek, clock, pauseAtEnd, singleLoop, transcript])
+  }, [applyPendingSeek, clock, pauseAtEnd, playbackRate, singleLoop, studyMode, transcript])
 
   const handleSeeked = useCallback((e) => {
     const time = e.currentTarget.currentTime, pending = pendingRestoreRef.current
@@ -1026,26 +1071,22 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                     </div>
                   </div>
                 ) : studyMode === 'dictation' ? (
-                  <div className="dictation-panel">
-                    <div className="dictation-panel-top">
-                      <span className="dictation-index">{currentCueIndex + 1} / {transcript.length}</span>
-                      <button type="button" className="dictation-play-button" aria-label="听一遍" onClick={playCurrentCue}><PlayerIcon name="play" size={28} /></button>
-                    </div>
-                    <textarea rows="2" value={dictationText} onChange={(e) => { setDictationText(e.target.value); setDictationFeedback(null) }} onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitDictation() }
-                      if (e.key === 'Escape') { e.preventDefault(); setDictationText(''); setDictationFeedback(null); moveCue(1) }
-                    }} placeholder="💭 你听到了什么？" />
-                    <div className="dictation-actions">
-                      <button type="button" onClick={() => setShowDictationInitials(!showDictationInitials)}><span aria-hidden="true">🔠</span><span>{showDictationInitials ? '隐藏首字母' : '看首字母'}</span></button>
-                      <button type="button" onClick={() => setShowDictationChinese(!showDictationChinese)}><span aria-hidden="true">📖</span><span>{showDictationChinese ? '隐藏中文' : '看中文'}</span></button>
-                      <button type="button" onClick={() => { setDictationText(''); moveCue(1) }}><span aria-hidden="true">⏭</span><span>跳过</span></button>
-                    </div>
-                    {showDictationInitials && currentCue && <p className="dictation-hint">{currentCue.text.split(/\s+/).map((w) => `${w[0] || ''}__`).join(' ')}</p>}
-                    {showDictationChinese && currentCue && <p className="dictation-hint">{currentCue.cn}</p>}
-                    {dictationFeedback && <div className={`dictation-feedback ${dictationFeedback.correct ? 'correct' : 'incorrect'}`}><strong>{dictationFeedback.correct ? '听写正确' : '再检查一下'}</strong>{!dictationFeedback.correct && <span>正确句子：{dictationFeedback.expected}</span>}</div>}
-                    <button type="button" className="dictation-submit" disabled={!dictationText.trim()} onClick={submitDictation}>⏎ 提交</button>
-                    <div className="dictation-shortcuts"><kbd>Enter</kbd> 提交<span>·</span><kbd>Esc</kbd> 跳过</div>
-                  </div>
+                  <DictationStudio
+                    cue={currentCue}
+                    cueIndex={currentCueIndex}
+                    totalCues={transcript.length}
+                    transcript={transcript}
+                    vocabWords={vocabWordSet}
+                    dictatedCount={dictatedIndices.size}
+                    isCueDictated={dictatedIndices.has(currentCueIndex)}
+                    onMarkCueDictated={markCueDictated}
+                    onPlayCue={() => { tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; playCurrentCue() }}
+                    onPlayCueSlow={playCurrentCueSlow}
+                    onPlayWordSlice={playWordSlice}
+                    onMoveCue={(dir) => { tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; moveCue(dir) }}
+                    onLookupWord={(w, idx) => lookupWordDirect(w, idx)}
+                    onAddWordToNotebook={(w) => openNotebookModal('vocab', w, video?.id)}
+                  />
                 ) : currentCue && <>
                   <div className="current-cue-en" style={{ fontSize: `${subtitleFontSize}px` }}>
                     {studyMode === 'cloze' ? <ClozeCue cue={currentCue} /> : <ActiveCueWords tokens={parsedCues[currentCueIndex]?.tokens} cueIndex={currentCueIndex} clock={clock} onLookup={lookupWordDirect} />}
@@ -1053,11 +1094,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                   <div className="current-cue-cn">{currentCue.cn}</div>
                 </>}
               </div>
-              {studyMode !== 'cloze' && <RecordingControls idx={currentCueIndex} hasRecording={recordedIndices.has(currentCueIndex)} isPlayingRec={playingRecordingIndex === currentCueIndex} onPlay={playRecording} onReRecord={toggleRecording} onDelete={deleteRecording} />}
+              {studyMode !== 'cloze' && studyMode !== 'dictation' && <RecordingControls idx={currentCueIndex} hasRecording={recordedIndices.has(currentCueIndex)} isPlayingRec={playingRecordingIndex === currentCueIndex} onPlay={playRecording} onReRecord={toggleRecording} onDelete={deleteRecording} />}
               {currentCue && <CueProgressBar clock={clock} cue={currentCue} variant="card" onSeekTime={handleSeekCueTime} />}
             </div>
           </div>
-          {studyMode === 'dictation' && <p className="dictation-hidden-message">听写模式下字幕已隐藏</p>}
         </section>
 
         {studyMode !== 'dictation' && !shadowingMode && (showTranscript ? transcriptNode : (
@@ -1079,7 +1119,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
       {actionMessage && <div className="action-toast" role="status">{actionMessage}</div>}
 
-      {(showSettings || showDownloadOptions || nbModal.open || showNoteSheet || dictModal.open) && (
+      {(showSettings || showDownloadOptions || nbModal.open || showNoteSheet || dictModal.open || clipsModal.open) && (
         <EpisodeOverlays
           settings={{
             open: showSettings, onClose: () => setShowSettings(false), shadowingMode, studyMode,
@@ -1105,8 +1145,18 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
           }}
           dict={{
             open: dictModal.open, term: dictModal.term, data: dictModal.data, loading: dictModal.loading, error: dictModal.error,
+            preferOther: video?.id || '',
             onClose: () => setDictModal((m) => ({ ...m, open: false })), onPlayAudio: playWordAudio,
             onAddNotebook: (word) => openNotebookModal('vocab', word, video?.id),
+            onOpenClips: (word) => {
+              mediaRef.current?.pause()
+              setDictModal((m) => ({ ...m, open: false }))
+              setClipsModal({ open: true, term: word })
+            },
+          }}
+          clips={{
+            open: clipsModal.open, term: clipsModal.term, preferOther: video?.id || '',
+            onClose: () => setClipsModal((m) => ({ ...m, open: false })),
           }}
         />
       )}

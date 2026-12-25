@@ -8,8 +8,12 @@ import { getPwaState, promptPwaInstall, subscribePwaState } from '../lib/pwa.js'
 import { formatBytes, listOfflineCache, subscribeOfflineEvents, supportsOfflineCache } from '../lib/native.js'
 import './Settings.css'
 
+const CORPUS_LINKS = [
+  { to: '/notebooks', icon: 'bookOpen', title: '我的复习本', sub: '管理自定义生词本与句子闪卡复习' },
+  { to: '/favorites', icon: 'heart', title: '我的收藏夹', sub: '查看已收藏的课程、金句与重点词汇' },
+  { to: '/review-stats', icon: 'barChart', title: '学习统计', sub: '课程进度、背词打卡与每日学习活跃度' },
+]
 const WORKSPACE_LINKS = [
-  { to: '/review-stats', icon: 'barChart', title: '学习统计', sub: '课程进度、词句积累与每日学习活跃度' },
   { to: '/settings/devices', icon: 'monitor', title: '登录设备', sub: '查看与管理已授权的登录终端' },
   { to: '/settings/feedback', icon: 'messageSquare', title: '意见反馈', sub: '提交使用问题或功能改进建议' },
   { to: '/settings/about', icon: 'info', title: '关于 ' + BRAND.name, sub: '产品介绍、核心能力与版本信息' },
@@ -59,7 +63,7 @@ export default function Settings({ user, onLogout }) {
 
   return (
     <section className="pref-page">
-      <header className="pref-header"><h1>设置</h1><p>管理账号资料、界面外观、桌面快捷应用与设备安全</p></header>
+      <header className="pref-header"><h1>我的</h1><p>个人语料资产、外观偏好、离线缓存与账号安全</p></header>
 
       <div className="pref-section">
         <span className="pref-section-label">账号</span>
@@ -68,6 +72,19 @@ export default function Settings({ user, onLogout }) {
           <div className="pref-account-copy"><strong>{displayName}</strong>{phone && phone !== displayName && <span>{phone}</span>}</div>
           <span className="pref-account-action"><span>编辑资料</span><Icon name="chevronRight" size={16} /></span>
         </Link>
+      </div>
+
+      <div className="pref-section">
+        <span className="pref-section-label">我的语料资产</span>
+        <div className="pref-group">
+          {CORPUS_LINKS.map((item) => (
+            <Link key={item.to} to={item.to} className="pref-link-row">
+              <div className="pref-row-icon is-brand"><Icon name={item.icon} size={18} /></div>
+              <div className="pref-row-copy"><b>{item.title}</b><span>{item.sub}</span></div>
+              <Icon name="chevronRight" size={18} className="pref-chevron" />
+            </Link>
+          ))}
+        </div>
       </div>
 
       <div className="pref-section">

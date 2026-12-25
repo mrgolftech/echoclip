@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react'
+import api from '../services/api'
+import { unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline } from '../lib/native.js'
 import { Icon } from './Icons.jsx'
 import './DictCardModal.css'
 
@@ -22,9 +26,22 @@ export function DictSelectionBar({ term, wordCount, loading, onCancel, onAnalyze
   )
 }
 
-export default function DictCardModal({ open, term, data, loading, error, onClose, onPlayAudio, onAddNotebook }) {
-  if (!open) return null
+export default function DictCardModal({ open, term, data, loading, error, preferOther = '', onClose, onPlayAudio, onAddNotebook, onOpenClips }) {
   const word = data?.word || term
+  const [clipCount, setClipCount] = useState(null)
+
+  useEffect(() => {
+    if (!open || !onOpenClips || !word?.trim() || isDeviceOffline()) { setClipCount(null); return }
+    let active = true
+    api.searchClips(word.trim(), { preferOther, limit: 40 }).then((raw) => {
+      if (!active) return
+      const d = unwrap(raw, {})
+      setClipCount(Number(d.total_all || 0))
+    }).catch(() => { if (active) setClipCount(null) })
+    return () => { active = false }
+  }, [open, word, preferOther, onOpenClips])
+
+  if (!open) return null
   const phoneticUs = data?.phonetic_us || data?.ipa_us || ''
   const phoneticUk = data?.phonetic_uk || data?.ipa_uk || ''
   const translation = data?.translation || data?.definition || data?.meaning || ''
@@ -41,7 +58,7 @@ export default function DictCardModal({ open, term, data, loading, error, onClos
             <span className="dc-badge"><Icon name="bookOpen" size={15} /><span>词典释义</span></span>
             <div className="dc-header-actions">
               {onAddNotebook && <button type="button" className="dc-add-btn" onClick={() => onAddNotebook(word)}>加入复习本</button>}
-              <button type="button" className="dc-close-btn" aria-label="关闭" onClick={onClose}>×</button>
+              <button type="button" className="dc-close-btn" data-native-back-close aria-label="关闭" onClick={onClose}>×</button>
             </div>
           </div>
           <div className="dc-word-row"><h3>{word}</h3>{data?.pos && <span className="dc-pos">{data.pos}</span>}</div>
@@ -49,6 +66,12 @@ export default function DictCardModal({ open, term, data, loading, error, onClos
             <button type="button" className="dc-phonetic-pill" onClick={() => onPlayAudio?.(word, 'us')}><span>US</span><strong>{phoneticUs || '美音'}</strong><Icon name="volume2" size={14} /></button>
             <button type="button" className="dc-phonetic-pill" onClick={() => onPlayAudio?.(word, 'uk')}><span>UK</span><strong>{phoneticUk || '英音'}</strong><Icon name="volume2" size={14} /></button>
           </div>
+          {onOpenClips && (clipCount === null || clipCount > 0) && (
+            <button type="button" className="dc-clips-banner" onClick={() => onOpenClips(word)}>
+              <span className="dc-clips-banner-left"><Icon name="film" size={15} /><span>{clipCount > 0 ? `原声视频语境 · ${clipCount} 处切片连播` : '查看全库原声视频语境'}</span></span>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          )}
         </div>
         <div className="dc-body">
           {loading && <div className="dc-state">正在查询词典…</div>}

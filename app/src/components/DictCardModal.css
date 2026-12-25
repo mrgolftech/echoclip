@@ -12,9 +12,12 @@
 .dc-modal { width: min(560px, 100%); max-height: min(86vh, 760px); display: flex; flex-direction: column; border-radius: 20px; background: #fff; overflow: hidden; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28); }
 .dc-header { padding: 18px 22px 16px; background: linear-gradient(180deg, var(--bg-secondary) 0%, var(--bg-card) 100%); border-bottom: 1px solid var(--accent-soft); }
 .dc-header-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.dc-badge { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-hover); font-size: 13px; font-weight: 600; }
-.dc-header-actions { display: flex; align-items: center; gap: 10px; }
-.dc-add-btn { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--accent-ring); background: #fff; color: var(--accent-hover); font-size: 13px; font-weight: 600; cursor: pointer; }
+.dc-badge { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-hover); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.dc-header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.dc-add-btn { padding: 5px 11px; border-radius: 8px; border: 1px solid var(--accent-ring); background: #fff; color: var(--accent-hover); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.dc-clips-banner { margin-top: 12px; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--accent-ring); background: var(--accent-light); color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.dc-clips-banner:hover { background: var(--accent-soft); }
+.dc-clips-banner-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .dc-add-btn:hover { background: var(--accent-light); }
 .dc-close-btn { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #f3f4f6; color: #4b5563; font-size: 20px; line-height: 1; cursor: pointer; }
 .dc-word-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -64,6 +67,8 @@ html.dark .dc-word-row h3, html.dark .dc-block p, html.dark .dc-ctx-en, html.dar
 html.dark .dc-example-mark { background: rgba(255, 30, 66, 0.24); color: #fda4af; }
 html.dark .dc-en-pos { background: rgba(20, 83, 45, 0.55); color: #86efac; }
 html.dark .dc-phonetic-pill, html.dark .dc-add-btn { background: var(--bg-elevated); border-color: var(--border-strong); color: var(--text-primary); }
+html.dark .dc-clips-banner { background: var(--accent-light); border-color: var(--accent-ring); color: #fda4af; }
+html.dark .dc-clips-banner:hover { background: var(--accent-soft); color: #fff; }
 html.dark .dc-phonetic-pill:hover, html.dark .dc-add-btn:hover { border-color: var(--accent); background: var(--accent-light); color: #fff; }
 html.dark .dc-block { background: var(--bg-elevated); border-color: var(--border-color); }
 html.dark .dc-block h4, html.dark .dc-ex-zh, html.dark .dc-list li span, html.dark .dc-state { color: var(--text-secondary); }

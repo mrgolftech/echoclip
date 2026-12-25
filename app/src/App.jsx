@@ -14,6 +14,8 @@ const Activate = lazy(() => import('./pages/Activate'))
 const DemoExperience = lazy(() => import('./pages/DemoExperience'))
 const Home = lazy(() => import('./pages/Home'))
 const Episode = lazy(() => import('./pages/Episode'))
+const ClipsExplore = lazy(() => import('./pages/ClipsExplore'))
+const VocabCenter = lazy(() => import('./pages/VocabCenter'))
 const Search = lazy(() => import('./pages/Search'))
 const Favorites = lazy(() => import('./pages/Favorites'))
 const Notebooks = lazy(() => import('./pages/Notebooks'))
@@ -85,6 +87,8 @@ function ProtectedLayout({ user, onLogout, onUserUpdate }) {
       <Navbar user={user} collapsed={collapsed} onToggleCollapsed={toggle} onLogout={onLogout} />
       <main className="app-main"><SiteNoticeBanner /><RouteErrorBoundary key={pathname}><Suspense fallback={Fallback}><Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/clips" element={<ClipsExplore />} />
+        <Route path="/vocab" element={<VocabCenter />} />
         <Route path="/search" element={<Search />} />
         <Route path="/favorites" element={<Favorites />} />
         <Route path="/notebooks" element={<Notebooks />} />

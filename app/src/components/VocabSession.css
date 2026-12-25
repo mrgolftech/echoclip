@@ -1,0 +1,65 @@
+.vs-wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.vs-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vs-back-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-card); color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer; }
+.vs-back-btn:hover { background: var(--bg-elevated); }
+.vs-mode-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--bg-secondary); border: 1px solid var(--border-color); gap: 2px; }
+.vs-mode-seg button { height: 28px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vs-mode-seg button.active { background: var(--bg-card); color: var(--accent); box-shadow: var(--shadow-sm); }
+.vs-progress-row { display: flex; align-items: center; gap: 12px; }
+.vs-progress-track { flex: 1; height: 6px; border-radius: 4px; background: var(--bg-elevated); overflow: hidden; }
+.vs-progress-fill { height: 100%; background: var(--accent); transition: width 0.2s ease; }
+.vs-progress-text { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vs-card { padding: 24px 24px 20px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; }
+.vs-card-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.vs-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vs-badge { padding: 3px 8px; border-radius: 7px; font-size: 11.5px; font-weight: 700; background: var(--bg-elevated); color: var(--text-secondary); }
+.vs-badge.is-new { background: var(--accent-light); color: var(--accent); }
+.vs-badge.is-review { background: var(--success-bg); color: var(--success-text); }
+.vs-ep-meta { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.vs-word-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 0 4px; }
+.vs-word-hero h2 { margin: 0; font-size: 32px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; line-height: 1.2; word-break: break-word; }
+.vs-audio-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.vs-audio-pill { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.vs-audio-pill:hover { border-color: var(--accent-ring); background: var(--accent-light); color: var(--accent); }
+.vs-clips-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--accent-ring); background: var(--accent-light); color: var(--accent); font-size: 13.5px; font-weight: 700; cursor: pointer; transition: background 0.15s; }
+.vs-clips-btn:hover { background: var(--accent-soft); }
+.vs-clips-btn-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.vs-reveal-btn { width: 100%; height: 46px; border: 1px dashed var(--border-strong); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.vs-reveal-btn:hover { border-color: var(--accent-ring); background: var(--accent-light); color: var(--accent); }
+.vs-answer-box { padding: 14px 16px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 10px; }
+.vs-meaning { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary); line-height: 1.5; }
+.vs-example { padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 4px; }
+.vs-ex-en { margin: 0; font-size: 14.5px; color: var(--text-primary); line-height: 1.55; }
+.vs-ex-cn { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
+.vs-ex-link { align-self: flex-start; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.vs-ex-link:hover { text-decoration: underline; }
+.vs-cap-hint { margin: 4px 0 0; padding: 6px 9px; border-radius: 7px; background: var(--bg-elevated); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.vs-mcq-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vs-mcq-opt { text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); font-size: 14px; font-weight: 600; line-height: 1.45; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.vs-mcq-opt:hover:not(:disabled) { border-color: var(--accent-ring); background: var(--accent-light); }
+.vs-mcq-opt.correct { border-color: var(--success-text); background: var(--success-bg); color: var(--success-text); }
+.vs-mcq-opt.wrong { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
+.vs-rate-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.vs-rate-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 50px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-secondary); color: var(--text-primary); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.vs-rate-btn small { font-size: 11px; font-weight: 500; color: var(--text-muted); }
+.vs-rate-btn.forgot { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+.vs-rate-btn.fuzzy { border-color: color-mix(in srgb, var(--warning-text) 40%, transparent); background: color-mix(in srgb, var(--warning-text) 12%, transparent); color: var(--warning-text); }
+.vs-rate-btn.known { border-color: var(--accent); background: var(--accent); color: #ffffff; }
+.vs-rate-btn.known small { color: rgba(255, 255, 255, 0.85); }
+.vs-rate-btn.mastered { border-color: color-mix(in srgb, var(--success-text) 40%, transparent); background: var(--success-bg); color: var(--success-text); }
+.vs-next-btn { width: 100%; height: 44px; border: 0; border-radius: 10px; background: var(--accent); color: #ffffff; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+.vs-summary { padding: 28px 22px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-color); box-shadow: var(--shadow); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.vs-summary h2 { margin: 0; font-size: 22px; font-weight: 800; color: var(--text-primary); }
+.vs-summary-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 440px; }
+.vs-summary-stat { padding: 12px 10px; border-radius: 10px; background: var(--bg-secondary); border: 1px solid var(--border-color); }
+.vs-summary-stat strong { display: block; font-size: 22px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.vs-summary-stat span { font-size: 12px; color: var(--text-secondary); }
+.vs-summary-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.vs-primary-btn { height: 40px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: #ffffff; font-size: 14px; font-weight: 700; cursor: pointer; }
+.vs-secondary-btn { height: 40px; padding: 0 18px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-secondary); color: var(--text-primary); font-size: 14px; font-weight: 600; cursor: pointer; }
+@media (max-width: 640px) {
+  .vs-card { padding: 18px 14px 16px; }
+  .vs-word-hero h2 { font-size: 26px; }
+  .vs-mcq-list { grid-template-columns: minmax(0, 1fr); }
+  .vs-rate-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

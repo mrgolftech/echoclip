@@ -104,7 +104,19 @@ const api = {
   getVideoById: (id) => request('/api/videos/' + id, {}, { cacheTtl: STATIC_TTL }),
   getVideoByEpisode: (ep) => request('/api/videos/episode/' + ep, {}, { cacheTtl: STATIC_TTL }),
   search: (q, page = 1, page_size = 20) => request('/api/search?' + qs({ q, page, page_size }), {}, { cacheTtl: CACHE_TTL }),
+  searchClips: (q, { accent = '', preferOther = '', pin = '', limit = 40 } = {}) => {
+    const p = { q, limit }
+    if (accent && accent !== '全部') p.accent = accent
+    if (preferOther) p.prefer_other = preferOther
+    if (pin) p.pin = pin
+    return request('/api/search/clips?' + qs(p), {}, { cacheTtl: STATIC_TTL })
+  },
   getVocabOccurrences: (word, exclude_video_id = '') => request('/api/vocab/occurrences?' + qs({ word, exclude_video_id }), {}, { cacheTtl: STATIC_TTL }),
+  getHotExpressions: (limit = 48) => request('/api/vocab/hot-expressions?' + qs({ limit }), {}, { cacheTtl: STATIC_TTL }),
+  getVocabDecks: () => request('/api/vocab/decks', {}, { cacheTtl: CACHE_TTL }),
+  getVocabDeckWords: (deckId, params = {}) => request('/api/vocab/decks/' + encodeURIComponent(deckId) + '/words?' + qs(params), {}, { cacheTtl: CACHE_TTL }),
+  getVocabSession: (deckId, { newLimit = 15, reviewLimit = 20, order = 'freq' } = {}) => request('/api/vocab/decks/' + encodeURIComponent(deckId) + '/session?' + qs({ newLimit, reviewLimit, order })),
+  submitVocabReview: (payload) => request('/api/vocab/review', json('POST', payload), { invalidate: ['/api/vocab/decks', '/api/user/review-states', '/api/user/stats', '/api/user/notebooks'] }),
   getNotes: (vid) => request('/api/notes/' + vid, {}, { cacheTtl: CACHE_TTL }),
   saveNote: (video_id, subtitle_index, content) => request('/api/notes', json('POST', { video_id, subtitle_index, content }), { invalidate: ['/api/notes/', '/api/user/stats'] }),
   deleteNote: (vid, idx) => request('/api/notes/' + vid + '/' + idx, { method: 'DELETE' }, { invalidate: ['/api/notes/', '/api/user/stats'] }),

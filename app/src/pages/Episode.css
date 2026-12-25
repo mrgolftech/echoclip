@@ -71,24 +71,9 @@
 .current-cue-progress { flex-shrink: 0; width: calc(100% - 48px); height: 14px; margin: 0 24px; display: flex; align-items: center; cursor: pointer; }
 .current-cue-progress-track { position: relative; width: 100%; height: 4px; overflow: hidden; border-radius: 999px; background: var(--accent-soft); }
 .current-cue-progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .1s linear; }
-.dictation-panel { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 12px; }
-.dictation-panel-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.dictation-index { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-.dictation-play-button { display: grid; place-items: center; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 999px; background: linear-gradient(135deg, var(--accent), var(--accent-hover)); color: #fff; box-shadow: 0 8px 18px var(--accent-light); cursor: pointer; transition: transform .15s, box-shadow .15s; }
-.dictation-play-button:hover { transform: scale(1.03); box-shadow: 0 10px 24px var(--accent-light); }
-.dictation-play-button:active { transform: scale(.96); }
-.dictation-panel p { margin: 0; color: var(--text-muted); font-size: 13px; }
-.dictation-panel textarea { width: 100%; min-height: 88px; padding: 14px 40px 14px 14px; border: 2px solid var(--border-strong); border-radius: 16px; background: var(--input-bg); color: var(--text-primary); font: inherit; resize: vertical; }
-.dictation-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.dictation-actions button, .dictation-submit { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 2px solid var(--border-color); border-radius: 999px; background: var(--bg-card); color: var(--text-secondary); cursor: pointer; }
-.dictation-actions button:hover { background: var(--bg-elevated); }
-.dictation-submit { width: 100%; justify-content: center; border: 0; border-radius: 16px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 500; box-shadow: 0 5px 12px var(--accent-light); }
-.dictation-submit:disabled { background: var(--bg-elevated); color: var(--text-muted); box-shadow: none; cursor: default; }
-.dictation-shortcuts { color: var(--text-muted); font-size: 12px; text-align: center; }
-.dictation-shortcuts span { margin: 0 8px; }
-.dictation-shortcuts kbd { padding: 2px 4px; border-radius: 4px; background: var(--bg-elevated); color: var(--text-primary); }
-.dictation-hint { color: var(--accent) !important; }
-.dictation-hidden-message { margin: 88px 0 0; color: var(--text-muted); font-size: 13px; text-align: center; }
+.dictation-layout .current-cue-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.dictation-layout .current-cue-header, .dictation-layout .current-cue-progress { display: none; }
+.dictation-layout .current-cue-body { padding: 4px 0 8px; align-items: stretch; justify-content: flex-start; gap: 0; }
 .player-fs-container { background: var(--bg-card); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-lg); }
 .player-fs-container:fullscreen { display: flex; align-items: center; justify-content: center; width: 100vw; height: 100vh; border-radius: 0; overflow: hidden; background: #000; box-shadow: none; }
 .player-fs-container:fullscreen .player-fs-inner, .player-fs-container:fullscreen .video-aspect { width: 100%; height: 100%; }
@@ -339,13 +324,10 @@
   .episode-header { display: flex; }
   .episode-main { flex-direction: row; }
   .episode-main.dictation-layout { position: relative; }
-  .dictation-layout .episode-player-below { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 58%; height: auto; margin: 0; padding: 16px; box-sizing: border-box; }
-  .dictation-layout .current-cue-card { flex: none; width: 100%; min-height: 354px; height: 354px; border-color: var(--accent-soft); border-radius: 12px; background: var(--bg-card); box-shadow: none; }
+  .dictation-layout .episode-player-below { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 58%; height: auto; margin: 0; padding: 16px 20px; box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--border-color); background: var(--bg-primary); }
+  .dictation-layout .current-cue-card { flex: none; width: 100%; min-height: 0; height: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   .dictation-layout .current-cue-header, .dictation-layout .current-cue-progress { display: none; }
-  .dictation-layout .current-cue-body { padding: 16px; justify-content: flex-start; align-items: center; text-align: center; gap: 0; }
-  .dictation-layout .dictation-panel { max-width: none; gap: 12px; }
-  .dictation-layout .dictation-panel textarea { min-height: 88px; padding: 14px 40px 14px 14px; border: 2px solid var(--border-strong); border-radius: 12px; font-size: 16px; }
-  .dictation-layout .dictation-hidden-message { margin-top: 108px; }
+  .dictation-layout .current-cue-body { padding: 4px 0 12px; justify-content: flex-start; align-items: stretch; text-align: left; gap: 0; }
   .episode-player-col { width: 58%; border-right: 0; }
   .episode-player-padding { padding: 14px 20px 10px; }
   .episode-player-below { flex: 1; min-height: 150px; padding: 0 20px 14px; }

@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 import { config } from '../config';
 import { onVideosChanged, queryAll, queryOne } from '../db/connection';
 import { TranscriptItem, Video, VideoResponse, VocabItem } from '../types';
+import { getVocabCatalog } from './vocabCatalog';
 
 export interface CachedPayload { raw: Buffer; gzip: Buffer; br: Buffer; etag: string; }
 
@@ -66,10 +67,11 @@ export type MediaSourceMode = 'cdn' | 'local' | 'local-first';
 let metaCache: MetaCache | null = null;
 let searchIndex: SearchIndexState | null = null;
 let searchPayloadCache = new Map<string, CachedPayload>();
+let clipsPayloadCache = new Map<string, CachedPayload>();
 let vocabIndex: Map<string, VocabOccurrence[]> | null = null;
 let currentMediaSource: MediaSourceMode = config.media.source;
 
-const clearAll = () => { metaCache = null; searchIndex = null; searchPayloadCache.clear(); vocabIndex = null; };
+const clearAll = () => { metaCache = null; searchIndex = null; searchPayloadCache.clear(); clipsPayloadCache.clear(); vocabIndex = null; };
 onVideosChanged(clearAll);
 
 export const invalidateVideoCache = clearAll;
@@ -368,6 +370,126 @@ export function searchCachedTranscriptsPayload(searchQuery: string): CachedPaylo
   return payload;
 }
 
+export interface ClipSearchOptions {
+  accent?: string;
+  preferOtherOf?: string;
+  pin?: string;
+  limit?: number;
+}
+
+export function searchCachedClipsPayload(searchQuery: string, opts: ClipSearchOptions = {}): CachedPayload {
+  const trimmed = searchQuery.trim();
+  const q = trimmed.toLowerCase();
+  const accentFilter = opts.accent && opts.accent !== '全部' ? opts.accent.trim() : '';
+  const preferOther = opts.preferOtherOf ? String(opts.preferOtherOf).trim() : '';
+  const pin = opts.pin ? String(opts.pin).trim() : '';
+  const limit = Math.min(Math.max(Number(opts.limit) || 40, 1), 80);
+  const cacheKey = `${q}|${accentFilter}|${preferOther}|${pin}|${limit}`;
+  const hit = clipsPayloadCache.get(cacheKey);
+  if (hit) return hit;
+
+  const idx = getSearchIndex();
+  const candidates = candidateEntryIndices(idx, q);
+  const iterEntries = candidates ? candidates.map((i) => idx.entries[i]) : idx.entries;
+  const isAscii = /^[\x00-\x7F]+$/.test(trimmed);
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundaryRe = isAscii ? new RegExp(`(?:^|[^a-z0-9'])${escaped}(?=$|[^a-z0-9'])`, 'i') : null;
+
+  const collect = (useBoundary: boolean) => {
+    const perVideo: { entry: SearchEntry; subs: IndexedSubtitle[]; isSame: boolean }[] = [];
+    for (const entry of iterEntries) {
+      if (entry.blob.indexOf(q) === -1) continue;
+      if (!entry.summary.video_url) continue;
+      const matched: IndexedSubtitle[] = [];
+      for (const sub of entry.subtitles) {
+        if (sub.end_sec <= sub.start_sec) continue;
+        const ok = useBoundary && boundaryRe
+          ? boundaryRe.test(sub.en_text)
+          : (sub.en_lower.indexOf(q) !== -1 || (!isAscii && sub.cn_lower.indexOf(q) !== -1));
+        if (ok) matched.push(sub);
+      }
+      if (!matched.length) continue;
+      matched.sort((a, b) => Math.abs(a.en_text.length - 75) - Math.abs(b.en_text.length - 75) || a.sub_index - b.sub_index);
+      const isSame = Boolean(preferOther && (String(entry.summary.id) === preferOther || String(entry.summary.episode) === preferOther));
+      perVideo.push({ entry, subs: matched.slice(0, 2), isSame });
+    }
+    return perVideo;
+  };
+
+  let matchMode: 'word' | 'substring' = 'word';
+  let grouped = boundaryRe ? collect(true) : [];
+  if (!grouped.length) {
+    matchMode = 'substring';
+    grouped = collect(false);
+  }
+
+  grouped.sort((a, b) => Number(a.isSame) - Number(b.isSame) || b.entry.summary.episode - a.entry.summary.episode);
+
+  const accentCounts = new Map<string, number>();
+  const flatAll: any[] = [];
+  for (let round = 0; round < 2; round++) {
+    for (const g of grouped) {
+      const sub = g.subs[round];
+      if (!sub) continue;
+      const s = g.entry.summary;
+      const acc = s.accent || '美音';
+      accentCounts.set(acc, (accentCounts.get(acc) || 0) + 1);
+      if (accentFilter && acc !== accentFilter) continue;
+      const prevSub = g.entry.subtitles[sub.sub_index - 1];
+      const nextSub = g.entry.subtitles[sub.sub_index + 1];
+      flatAll.push({
+        clip_id: `${s.episode}:${sub.sub_index}`,
+        video_id: s.id, episode: s.episode, title: s.title, author: s.author || '',
+        accent: acc, category: s.category || '', level: s.level || '',
+        cover: s.cover, video_url: s.video_url, audio_url: s.audio_url,
+        sub_index: sub.sub_index, start_sec: sub.start_sec, end_sec: sub.end_sec,
+        en_text: sub.en_text, cn_text: sub.cn_text,
+        prev_en: prevSub?.en_text || '', next_en: nextSub?.en_text || '',
+        is_current_video: g.isSame,
+      });
+    }
+  }
+
+  if (pin) {
+    const pinIdx = flatAll.findIndex((c) => c.clip_id === pin);
+    if (pinIdx > 0) {
+      const [pinned] = flatAll.splice(pinIdx, 1);
+      flatAll.unshift(pinned);
+    } else if (pinIdx === -1 && /^\d+:\d+$/.test(pin)) {
+      const [epStr, subStr] = pin.split(':');
+      const epNum = Number(epStr);
+      const subIdx = Number(subStr);
+      const entry = idx.entries.find((e) => e.summary.episode === epNum);
+      const sub = entry?.subtitles[subIdx];
+      if (entry && sub && entry.summary.video_url && sub.end_sec > sub.start_sec) {
+        const s = entry.summary;
+        flatAll.unshift({
+          clip_id: pin, video_id: s.id, episode: s.episode, title: s.title, author: s.author || '',
+          accent: s.accent || '美音', category: s.category || '', level: s.level || '',
+          cover: s.cover, video_url: s.video_url, audio_url: s.audio_url,
+          sub_index: sub.sub_index, start_sec: sub.start_sec, end_sec: sub.end_sec,
+          en_text: sub.en_text, cn_text: sub.cn_text,
+          prev_en: entry.subtitles[subIdx - 1]?.en_text || '', next_en: entry.subtitles[subIdx + 1]?.en_text || '',
+          is_current_video: false,
+        });
+      }
+    }
+  }
+
+  const accents = Array.from(accentCounts.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+  const totalAll = accents.reduce((sum, item) => sum + item.count, 0);
+  const payload = makePayload({
+    success: true, query: trimmed, match_mode: matchMode,
+    accent: accentFilter || '全部', total_all: totalAll, total: flatAll.length,
+    accents, clips: flatAll.slice(0, limit),
+  });
+  if (clipsPayloadCache.size >= 128) clipsPayloadCache.clear();
+  clipsPayloadCache.set(cacheKey, payload);
+  return payload;
+}
+
 function getVocabIndex(): Map<string, VocabOccurrence[]> {
   if (vocabIndex) return vocabIndex;
   const m = getMeta();
@@ -397,6 +519,7 @@ export function getCachedVocabOccurrences(word: string, excludeVideoId?: string)
 export function warmVideoCache() {
   getCachedVideoListPayload({ sort: 'desc' });
   getSearchIndex();
+  getVocabCatalog();
 }
 
 export function rebuildCachedSubtitleIndex() {

@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Icon } from '../Icons.jsx'
 import DictCardModal from '../DictCardModal'
+import ContextClipsModal from '../ContextClipsModal.jsx'
 import { SUBTITLE_MODE_MAP } from '../../lib/episode-player.js'
 import { applyTheme } from '../../lib/theme.js'
 import { formatBytes } from '../../lib/native.js'
@@ -146,7 +147,7 @@ export const NoteSheet = memo(function NoteSheet({ open, cue, content, onContent
   )
 })
 
-export default function EpisodeOverlays({ settings, download, notebook, note, dict }) {
+export default function EpisodeOverlays({ settings, download, notebook, note, dict, clips }) {
   return (
     <>
       <SettingsModal {...settings} />
@@ -154,6 +155,7 @@ export default function EpisodeOverlays({ settings, download, notebook, note, di
       <NotebookModal {...notebook} />
       <NoteSheet {...note} />
       <DictCardModal {...dict} />
+      {clips && <ContextClipsModal {...clips} />}
     </>
   )
 }
