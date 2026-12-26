@@ -89,21 +89,26 @@ const ShadowingStudio = memo(function ShadowingStudio({
   hasNote, isFavorite, isInNotebook,
   recordedIndices, recordingIndex, recordingStartedAt, recordingStream,
   recordingMetaMap, recordingError, playingRecordingIndex, comparePhase, isPlaying,
-  onPlayCue, onPlayCueSlow, onTogglePlay, onMoveCue, onSelectCue,
+  onToggleCuePlay, onMoveCue, onSelectCue,
   onToggleRecord, onPlayRecording, onCompare, onStopCompare, onDeleteRecording,
   onLookup, onOpenNote, onToggleFavorite, onOpenNotebook,
 }) {
   const [showCn, setShowCn] = useState(() => {
     try { return localStorage.getItem('echoclip_shadow_show_cn') !== '0' } catch { return true }
   })
+  const [slowMode, setSlowMode] = useState(() => {
+    try { return localStorage.getItem('echoclip_shadow_slow') === '1' } catch { return false }
+  })
   const [revealCnOnce, setRevealCnOnce] = useState(false)
   const [elapsedMs, setElapsedMs] = useState(0)
   const dotsRef = useRef(null)
 
+  const activeRate = slowMode ? 0.75 : undefined
   const isRecording = recordingIndex === cueIndex
   const hasRecording = recordedIndices.has(cueIndex)
   const isPlayingMyRec = playingRecordingIndex === cueIndex
   const isComparing = comparePhase !== 'idle'
+  const isPlayingOriginal = isPlaying && !isComparing
   const recDuration = recordingMetaMap?.[cueIndex]?.duration
   const cueDuration = useMemo(() => {
     const s = Number(cue?.start), e = Number(cue?.end)
@@ -127,6 +132,14 @@ const ShadowingStudio = memo(function ShadowingStudio({
     activeBtn?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' })
   }, [cueIndex])
 
+  const toggleSlowMode = () => {
+    setSlowMode((prev) => {
+      const next = !prev
+      try { localStorage.setItem('echoclip_shadow_slow', next ? '1' : '0') } catch {}
+      return next
+    })
+  }
+
   useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName
@@ -135,16 +148,16 @@ const ShadowingStudio = memo(function ShadowingStudio({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       const key = e.key.toLowerCase()
       if (key === 'r') { e.preventDefault(); onToggleRecord(cueIndex) }
-      else if (e.code === 'Space') { e.preventDefault(); if (isRecording) onToggleRecord(cueIndex); else onTogglePlay() }
-      else if (key === 's') { e.preventDefault(); if (!isRecording) onPlayCueSlow() }
+      else if (e.code === 'Space') { e.preventDefault(); if (isRecording) onToggleRecord(cueIndex); else onToggleCuePlay(activeRate) }
+      else if (key === 's') { e.preventDefault(); toggleSlowMode() }
       else if (key === 'p' && hasRecording) { e.preventDefault(); onPlayRecording(cueIndex) }
-      else if (key === 'c' && hasRecording) { e.preventDefault(); if (isComparing) onStopCompare(); else onCompare(cueIndex) }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); onMoveCue(-1) }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); onMoveCue(1) }
+      else if (key === 'c' && hasRecording) { e.preventDefault(); if (isComparing) onStopCompare(); else onCompare(cueIndex, { rate: activeRate }) }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); onMoveCue(-1, activeRate) }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); onMoveCue(1, activeRate) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cueIndex, hasRecording, isComparing, isRecording, onCompare, onMoveCue, onPlayCueSlow, onPlayRecording, onStopCompare, onTogglePlay, onToggleRecord])
+  }, [activeRate, cueIndex, hasRecording, isComparing, isRecording, onCompare, onMoveCue, onPlayRecording, onStopCompare, onToggleCuePlay, onToggleRecord])
 
   const toggleShowCn = () => {
     setShowCn((prev) => {
@@ -171,15 +184,18 @@ const ShadowingStudio = memo(function ShadowingStudio({
     <div className="ss-wrap">
       <div className="ss-topbar">
         <div className="ss-meta-group">
-          <span className="ss-stat-pill">第 {cueIndex + 1} / {totalCues} 句</span>
+          <span className="ss-stat-pill">{cueIndex + 1} / {totalCues}</span>
           <span className={`ss-stat-pill ${recordedIndices.size > 0 ? 'done' : ''}`}>
-            <Icon name="mic" size={12} />已跟读 {recordedIndices.size} / {totalCues}
+            <Icon name="mic" size={12} />已录 {recordedIndices.size}
           </span>
           <span className="ss-stat-pill local">仅存本机</span>
         </div>
         <div className="ss-toggle-group">
-          <button type="button" className={`ss-chip-btn ${showCn ? 'active' : ''}`} onClick={toggleShowCn}>
-            <Icon name={showCn ? 'eye' : 'eyeOff'} size={13} />{showCn ? '显示中译' : '隐藏中译'}
+          <button type="button" className={`ss-chip-btn ${slowMode ? 'active' : ''}`} aria-pressed={slowMode} title="切换 0.75x 慢速原声" onClick={toggleSlowMode}>
+            0.75x 慢听
+          </button>
+          <button type="button" className={`ss-chip-btn ${showCn ? 'active' : ''}`} aria-pressed={showCn} onClick={toggleShowCn}>
+            <Icon name={showCn ? 'eye' : 'eyeOff'} size={13} />中译
           </button>
         </div>
       </div>
@@ -227,13 +243,13 @@ const ShadowingStudio = memo(function ShadowingStudio({
 
           {!isRecording && !hasRecording && (
             <div className="ss-primary-row">
-              <button type="button" className={`ss-sec-btn${isPlaying ? ' active' : ''}`} onClick={onPlayCue}>
-                <PlayerIcon name={isPlaying ? 'pause' : 'play'} size={15} />听原声
+              <button type="button" className={`ss-sec-btn${isPlayingOriginal ? ' active' : ''}`} onClick={() => onToggleCuePlay(activeRate)}>
+                <PlayerIcon name={isPlayingOriginal ? 'pause' : 'play'} size={15} />
+                {isPlayingOriginal ? '暂停原声' : (slowMode ? '0.75x 原声' : '听原声')}
               </button>
               <button type="button" className="ss-record-btn" onClick={() => onToggleRecord(cueIndex)}>
-                <Icon name="mic" size={18} />开始跟读
+                <Icon name="mic" size={17} />开始跟读
               </button>
-              <button type="button" className="ss-sec-btn" onClick={onPlayCueSlow}>0.75x 慢听</button>
             </div>
           )}
 
@@ -241,19 +257,25 @@ const ShadowingStudio = memo(function ShadowingStudio({
             <div className="ss-compare-panel">
               <div className="ss-compare-main">
                 <button type="button" className={`ss-myrec-btn${isPlayingMyRec && !isComparing ? ' active' : ''}`} onClick={() => onPlayRecording(cueIndex)}>
-                  <PlayerIcon name={isPlayingMyRec && !isComparing ? 'pause' : 'play'} size={15} />
-                  {isPlayingMyRec && !isComparing ? '暂停我的录音' : `我的录音${recDuration ? ` (${formatSec(recDuration)})` : ''}`}
+                  <PlayerIcon name={isPlayingMyRec && !isComparing ? 'pause' : 'play'} size={14} />
+                  {isPlayingMyRec && !isComparing ? '暂停录音' : `我的录音${recDuration ? ` ${formatSec(recDuration)}` : ''}`}
                 </button>
-                <button type="button" className={`ss-ab-btn${isComparing ? ' active' : ''}`} onClick={() => (isComparing ? onStopCompare() : onCompare(cueIndex))}>
-                  <Icon name={isComparing ? 'pause' : 'repeat'} size={15} />
-                  {isComparing ? (comparePhase === 'original' ? '原声中…停止' : comparePhase === 'mine' ? '跟读中…停止' : '停止对比') : '原声 → 跟读对比'}
+                <button type="button" className={`ss-ab-btn${isComparing ? ' active' : ''}`} onClick={() => (isComparing ? onStopCompare() : onCompare(cueIndex, { rate: activeRate }))}>
+                  <Icon name={isComparing ? 'pause' : 'repeat'} size={14} />
+                  {isComparing ? (comparePhase === 'original' ? '原声中…停' : comparePhase === 'mine' ? '跟读中…停' : '停止对比') : '原声对比'}
                 </button>
               </div>
               <div className="ss-rec-sub-actions">
-                <button type="button" className="ss-sub-btn" onClick={onPlayCue}><PlayerIcon name="play" size={13} />原声</button>
-                <button type="button" className="ss-sub-btn" onClick={onPlayCueSlow}>0.75x 慢听</button>
-                <button type="button" className="ss-sub-btn" onClick={() => onToggleRecord(cueIndex)}><Icon name="mic" size={13} />重录</button>
-                <button type="button" className="ss-sub-btn danger" onClick={() => onDeleteRecording(cueIndex)}><Icon name="trash2" size={13} />删除</button>
+                <button type="button" className={`ss-sub-btn${isPlayingOriginal ? ' active' : ''}`} onClick={() => onToggleCuePlay(activeRate)}>
+                  <PlayerIcon name={isPlayingOriginal ? 'pause' : 'play'} size={13} />
+                  {isPlayingOriginal ? '暂停' : (slowMode ? '0.75x原声' : '听原声')}
+                </button>
+                <button type="button" className="ss-sub-btn rerecord" onClick={() => onToggleRecord(cueIndex)}>
+                  <Icon name="mic" size={13} />重新跟读
+                </button>
+                <button type="button" className="ss-sub-btn danger" title="删除本句录音" aria-label="删除本句录音" onClick={() => onDeleteRecording(cueIndex)}>
+                  <Icon name="trash2" size={14} />
+                </button>
               </div>
             </div>
           )}
@@ -262,10 +284,10 @@ const ShadowingStudio = memo(function ShadowingStudio({
         </div>
 
         <div className="ss-nav-bar">
-          <button type="button" className="ss-nav-btn" disabled={cueIndex <= 0} onClick={() => onMoveCue(-1)}>
+          <button type="button" className="ss-nav-btn" disabled={cueIndex <= 0} onClick={() => onMoveCue(-1, activeRate)}>
             <PlayerIcon name="chevLeft" size={15} />上一句
           </button>
-          <button type="button" className="ss-nav-btn next" disabled={cueIndex >= totalCues - 1} onClick={() => onMoveCue(1)}>
+          <button type="button" className="ss-nav-btn next" disabled={cueIndex >= totalCues - 1} onClick={() => onMoveCue(1, activeRate)}>
             下一句<PlayerIcon name="chevRight" size={15} />
           </button>
         </div>
@@ -293,7 +315,7 @@ const ShadowingStudio = memo(function ShadowingStudio({
       <div className="ss-kbd-row">
         <span><kbd>R</kbd> 录音/停止</span>
         <span><kbd>Space</kbd> 播/停原声</span>
-        <span><kbd>S</kbd> 0.75x 慢听</span>
+        <span><kbd>S</kbd> 切换0.75x</span>
         <span><kbd>P</kbd> 播我的录音</span>
         <span><kbd>C</kbd> 原声对比</span>
         <span><kbd>←</kbd><kbd>→</kbd> 切句</span>

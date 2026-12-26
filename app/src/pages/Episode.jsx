@@ -810,7 +810,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     }
   }, [playingRecordingIndex, recordingMetaMap, showActionMessage, stopComparePlayback, stopRecordingPlayback, video?.id])
 
-  const startComparePlayback = useCallback((index) => {
+  const startComparePlayback = useCallback((index, { rate } = {}) => {
     const cue = transcript[index], m = mediaRef.current
     if (!cue || !m || !recordedIndices.has(index)) return
     stopComparePlayback()
@@ -819,6 +819,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setComparePhase('original')
     const startSec = Number(cue.start) || 0
     const endSec = Number(cue.end) > startSec ? Number(cue.end) : startSec + 0.5
+    const playRate = Number.isFinite(rate) && rate > 0 ? rate : playbackRate
     tempSliceRef.current = {
       end: endSec,
       restoreRate: playbackRate,
@@ -839,7 +840,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
         }, 350)
       },
     }
-    m.playbackRate = playbackRate
+    m.playbackRate = playRate
     m.currentTime = startSec
     previousTimeRef.current = startSec
     clock.set(startSec)
@@ -888,6 +889,45 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       return next
     })
   }, [video?.id])
+
+  const toggleShadowCuePlay = useCallback((rate) => {
+    const cue = transcript[currentCueIndexRef.current], m = mediaRef.current
+    if (!cue || !m) return
+    stopComparePlayback()
+    stopRecordingPlayback()
+    if (!m.paused) {
+      tempSliceRef.current = null
+      m.pause()
+      m.playbackRate = playbackRate
+      return
+    }
+    const startSec = Number(cue.start) || 0
+    const endSec = Number(cue.end) > startSec ? Number(cue.end) : startSec + 0.5
+    const useRate = Number.isFinite(rate) && rate > 0 ? rate : playbackRate
+    tempSliceRef.current = { end: endSec, restoreRate: playbackRate }
+    m.playbackRate = useRate
+    m.currentTime = startSec
+    previousTimeRef.current = startSec
+    clock.set(startSec)
+    m.play().catch(() => {})
+  }, [clock, playbackRate, stopComparePlayback, stopRecordingPlayback, transcript])
+
+  const moveShadowCue = useCallback((dir, rate) => {
+    const next = adjacentCueIndex(currentCueIndexRef.current, dir, transcript.length)
+    if (next < 0) return
+    const cue = transcript[next], m = mediaRef.current
+    seekToCue(next, false)
+    if (!cue || !m) return
+    const startSec = Number(cue.start) || 0
+    const endSec = Number(cue.end) > startSec ? Number(cue.end) : startSec + 0.5
+    const useRate = Number.isFinite(rate) && rate > 0 ? rate : playbackRate
+    tempSliceRef.current = { end: endSec, restoreRate: playbackRate }
+    m.playbackRate = useRate
+    m.currentTime = startSec
+    previousTimeRef.current = startSec
+    clock.set(startSec)
+    m.play().catch(() => {})
+  }, [clock, playbackRate, seekToCue, transcript])
 
   const playCurrentCueSlow = useCallback(() => {
     const cue = transcript[currentCueIndexRef.current], m = mediaRef.current
@@ -1240,10 +1280,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                     playingRecordingIndex={playingRecordingIndex}
                     comparePhase={comparePhase}
                     isPlaying={isPlaying}
-                    onPlayCue={() => { stopComparePlayback(); stopRecordingPlayback(); tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; playCurrentCue() }}
-                    onPlayCueSlow={playCurrentCueSlow}
-                    onTogglePlay={() => { stopComparePlayback(); stopRecordingPlayback(); togglePlay() }}
-                    onMoveCue={moveCue}
+                    onToggleCuePlay={toggleShadowCuePlay}
+                    onMoveCue={moveShadowCue}
                     onSelectCue={(i) => seekToCue(i, false)}
                     onToggleRecord={toggleRecording}
                     onPlayRecording={playRecording}
