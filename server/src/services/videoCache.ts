@@ -68,10 +68,11 @@ let metaCache: MetaCache | null = null;
 let searchIndex: SearchIndexState | null = null;
 let searchPayloadCache = new Map<string, CachedPayload>();
 let clipsPayloadCache = new Map<string, CachedPayload>();
+let clipStatsCache = new Map<string, { clipCount: number; clipEpisodeCount: number }>();
 let vocabIndex: Map<string, VocabOccurrence[]> | null = null;
 let currentMediaSource: MediaSourceMode = config.media.source;
 
-const clearAll = () => { metaCache = null; searchIndex = null; searchPayloadCache.clear(); clipsPayloadCache.clear(); vocabIndex = null; };
+const clearAll = () => { metaCache = null; searchIndex = null; searchPayloadCache.clear(); clipsPayloadCache.clear(); clipStatsCache.clear(); vocabIndex = null; };
 onVideosChanged(clearAll);
 
 export const invalidateVideoCache = clearAll;
@@ -488,6 +489,74 @@ export function searchCachedClipsPayload(searchQuery: string, opts: ClipSearchOp
   if (clipsPayloadCache.size >= 128) clipsPayloadCache.clear();
   clipsPayloadCache.set(cacheKey, payload);
   return payload;
+}
+
+export function getCachedClipStats(searchQuery: string): { clipCount: number; clipEpisodeCount: number } {
+  const trimmed = String(searchQuery || '').trim();
+  const q = trimmed.toLowerCase();
+  if (!q) return { clipCount: 0, clipEpisodeCount: 0 };
+  const hit = clipStatsCache.get(q);
+  if (hit) return hit;
+
+  const idx = getSearchIndex();
+  const candidates = candidateEntryIndices(idx, q);
+  const iterEntries = candidates ? candidates.map((i) => idx.entries[i]) : idx.entries;
+  const isAscii = /^[\x00-\x7F]+$/.test(trimmed);
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const boundaryRe = isAscii ? new RegExp(`(?:^|[^a-z0-9'])${escaped}(?=$|[^a-z0-9'])`, 'i') : null;
+
+  const countMatches = (useBoundary: boolean) => {
+    let clipEpisodeCount = 0;
+    let clipCount = 0;
+    for (const entry of iterEntries) {
+      if (entry.blob.indexOf(q) === -1 || !entry.summary.video_url) continue;
+      let matched = 0;
+      for (const sub of entry.subtitles) {
+        if (sub.end_sec <= sub.start_sec) continue;
+        const ok = useBoundary && boundaryRe
+          ? boundaryRe.test(sub.en_text)
+          : (sub.en_lower.indexOf(q) !== -1 || (!isAscii && sub.cn_lower.indexOf(q) !== -1));
+        if (ok) {
+          matched++;
+          if (matched >= 2) break;
+        }
+      }
+      if (matched > 0) {
+        clipEpisodeCount++;
+        clipCount += matched;
+      }
+    }
+    return { clipCount, clipEpisodeCount };
+  };
+
+  let stats = boundaryRe ? countMatches(true) : { clipCount: 0, clipEpisodeCount: 0 };
+  if (stats.clipEpisodeCount === 0) stats = countMatches(false);
+  if (clipStatsCache.size >= 8192) clipStatsCache.clear();
+  clipStatsCache.set(q, stats);
+  return stats;
+}
+
+export function getCachedClipPayload(episode: number, subIndex: number): CachedPayload | null {
+  if (!Number.isInteger(episode) || episode <= 0 || !Number.isInteger(subIndex) || subIndex < 0) return null;
+  const idx = getSearchIndex();
+  const entry = idx.entries.find((e) => e.summary.episode === episode);
+  if (!entry || !entry.summary.video_url) return null;
+  const sub = entry.subtitles[subIndex];
+  if (!sub) return null;
+  const s = entry.summary;
+  const prevSub = entry.subtitles[subIndex - 1];
+  const nextSub = entry.subtitles[subIndex + 1];
+  const clip = {
+    clip_id: `${s.episode}:${sub.sub_index}`,
+    video_id: s.id, episode: s.episode, title: s.title, author: s.author || '',
+    accent: s.accent || '美音', category: s.category || '', level: s.level || '',
+    cover: s.cover, video_url: s.video_url, audio_url: s.audio_url,
+    sub_index: sub.sub_index, start_sec: sub.start_sec, end_sec: sub.end_sec,
+    en_text: sub.en_text, cn_text: sub.cn_text,
+    prev_en: prevSub?.en_text || '', next_en: nextSub?.en_text || '',
+    is_current_video: false,
+  };
+  return makePayload({ success: true, clip });
 }
 
 function getVocabIndex(): Map<string, VocabOccurrence[]> {

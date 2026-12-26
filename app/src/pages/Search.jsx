@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { escapeRegex, unwrap } from '../lib/media-utils.js'
 import { formatPlaybackTime } from '../lib/episode-player.js'
 import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import { Icon } from '../components/Icons.jsx'
+import { readClipsResume } from '../lib/navigation.js'
 import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import './Search.css'
 
@@ -17,12 +18,16 @@ function highlightText(text, term) {
 }
 
 export default function Search() {
+  const location = useLocation()
   const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState(params.get('q') || '')
   const [result, setResult] = useState({ items: [], total: 0, videoCount: 0 })
   const [loading, setLoading] = useState(false)
   const [offlineError, setOfflineError] = useState(() => isDeviceOffline())
-  const [clipsState, setClipsState] = useState({ open: false, term: '', initialClipId: '' })
+  const [clipsState, setClipsState] = useState(() => {
+    const resumed = readClipsResume(location.pathname + location.search)
+    return resumed ? { open: true, term: resumed.term, initialClipId: '' } : { open: false, term: '', initialClipId: '' }
+  })
 
   useEffect(() => {
     const term = params.get('q') || ''
@@ -77,9 +82,11 @@ export default function Search() {
         </div>
       )}
       {!loading && result.items.length > 0 && (
-        <div className="results-list">{result.items.map((item) => (
+        <div className="results-list">{result.items.map((item) => {
+          const returnState = { fromLabel: '返回搜索', fromPath: location.pathname + location.search }
+          return (
           <article className="result-card" key={item.video_id || item.episode}>
-            <Link to={'/episode/' + item.episode} className="result-video">
+            <Link to={'/episode/' + item.episode} state={returnState} className="result-video">
               {item.cover && <img src={item.cover} alt={item.title || '第' + item.episode + '期'} loading="lazy" />}
               <span className="result-video-copy"><span className="result-video-meta">第{item.episode}期 <b>命中 {item.hit_count || item.hits?.length || 0} 句</b></span><strong>{item.title}</strong></span>
             </Link>
@@ -88,7 +95,7 @@ export default function Search() {
               const clipId = `${item.episode}:${sIdx}`
               return (
                 <div className="result-hit-row" key={sIdx + '-' + idx}>
-                  <Link className="result-hit" to={'/episode/' + item.episode + '?type=sentence&index=' + sIdx}>
+                  <Link className="result-hit" to={'/episode/' + item.episode + '?type=sentence&index=' + sIdx} state={returnState}>
                     <time>{formatPlaybackTime(hit.start_sec ?? hit.start)}</time>
                     <span><span className="result-hit-en">{highlightText(hit.en_text || hit.text, activeQuery)}</span><span className="result-hit-cn">{highlightText(hit.cn_text || hit.zh_text, activeQuery)}</span></span>
                   </Link>
@@ -99,7 +106,8 @@ export default function Search() {
               )
             })}</div>
           </article>
-        ))}</div>
+          )
+        })}</div>
       )}
       {!loading && activeQuery && result.items.length === 0 && <div className="empty-state"><h2>没有找到相关结果</h2><p>换一个英文单词或短语试试。</p></div>}
       <ContextClipsModal

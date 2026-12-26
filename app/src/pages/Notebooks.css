@@ -62,7 +62,7 @@
 .deck-item-footer.compact { margin-top: 10px; padding-top: 9px; }
 .deck-source-chip { min-width: 0; flex: 1 1 180px; font-size: 12px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .deck-item-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.deck-study-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 600; text-decoration: none; }
+.deck-study-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--accent-light); color: var(--accent); font-family: inherit; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
 .deck-study-link:hover { background: var(--accent-soft); }
 .deck-remove-btn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .deck-remove-btn:hover { background: var(--danger-bg); color: var(--danger); }

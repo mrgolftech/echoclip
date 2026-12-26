@@ -1,14 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import api from '../services/api'
 import { unwrap } from '../lib/media-utils.js'
 import { formatPlaybackTime } from '../lib/episode-player.js'
 import { getOfflineEpisodeStatus, isDeviceOffline } from '../lib/native.js'
+import { clearClipsResume, readClipsResume, writeClipsResume } from '../lib/navigation.js'
 import { Icon } from './Icons.jsx'
 import './ContextClipsModal.css'
 
 const LEAD_SEC = 0.15
 const TAIL_SEC = 0.35
+
+function labelForPath(pathname) {
+  if (pathname.startsWith('/vocab')) return '返回背词'
+  if (pathname.startsWith('/clips')) return '返回语境'
+  if (pathname.startsWith('/search')) return '返回搜索'
+  if (/^\/notebooks\/[^/]+\/review/.test(pathname)) return '返回复习'
+  if (pathname.startsWith('/notebooks')) return '返回复习本'
+  if (pathname.startsWith('/favorites')) return '返回收藏'
+  if (pathname.startsWith('/episode/')) return '返回原课'
+  return '返回上一页'
+}
 
 function isWordChar(ch) {
   return Boolean(ch) && /[A-Za-z0-9']/.test(ch)
@@ -50,10 +62,15 @@ function resolvePlayableUrl(clip, fallbackOnline) {
 }
 
 export default function ContextClipsModal({
-  open, term, preferOther = '', initialClipId = '', onClose,
+  open, term = '', preferOther = '', initialClipId = '', singleClip = null, onClose,
 }) {
+  const location = useLocation()
   const navigate = useNavigate()
   const videoRef = useRef(null)
+  const pendingResumeIndexRef = useRef(null)
+  const singleEp = singleClip ? Number(singleClip.episode) : NaN
+  const singleSubIdx = singleClip ? Number(singleClip.subIndex) : NaN
+  const isSingle = Boolean(singleClip && Number.isInteger(singleEp) && singleEp > 0 && Number.isInteger(singleSubIdx) && singleSubIdx >= 0)
   const [accent, setAccent] = useState('全部')
   const [payload, setPayload] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -70,14 +87,49 @@ export default function ContextClipsModal({
 
   useEffect(() => {
     if (!open) return
-    setAccent('全部')
+    if (isSingle) {
+      setAccent('全部')
+      pendingResumeIndexRef.current = null
+    } else {
+      const curPath = location.pathname + location.search
+      const resumed = readClipsResume(curPath)
+      if (resumed && resumed.term.toLowerCase() === String(term || '').trim().toLowerCase()) {
+        clearClipsResume()
+        setAccent(resumed.accent || '全部')
+        pendingResumeIndexRef.current = Number.isInteger(resumed.index) ? resumed.index : 0
+      } else {
+        setAccent('全部')
+        pendingResumeIndexRef.current = null
+      }
+    }
     setError('')
     setFallbackOnline(false)
     setClipProgress(0)
-  }, [open, term])
+  }, [open, term, isSingle, singleEp, singleSubIdx, location.pathname, location.search])
 
   useEffect(() => {
-    if (!open || !term?.trim()) return
+    if (!open) return
+    if (isSingle) {
+      let active = true
+      setLoading(true)
+      setError('')
+      api.getClip(singleEp, singleSubIdx).then((raw) => {
+        if (!active) return
+        const data = unwrap(raw, {})
+        const list = data.clip ? [data.clip] : []
+        setPayload({ clips: list, accents: [], total_all: list.length, match_mode: 'none' })
+        setIndex(0)
+        setFallbackOnline(false)
+        setClipProgress(0)
+        seekedClipRef.current = ''
+      }).catch((err) => {
+        if (!active) return
+        setPayload(null)
+        setError(err?.offline || isDeviceOffline() ? '当前处于离线模式，未缓存该集原声视频' : (err?.message || '加载原句片段失败'))
+      }).finally(() => { if (active) setLoading(false) })
+      return () => { active = false }
+    }
+    if (!term?.trim()) return
     let active = true
     setLoading(true)
     setError('')
@@ -86,7 +138,11 @@ export default function ContextClipsModal({
       const data = unwrap(raw, {})
       setPayload(data)
       const list = Array.isArray(data.clips) ? data.clips : []
-      if (initialClipId && accent === '全部') {
+      if (pendingResumeIndexRef.current !== null) {
+        const target = Math.min(Math.max(pendingResumeIndexRef.current, 0), Math.max(list.length - 1, 0))
+        pendingResumeIndexRef.current = null
+        setIndex(target)
+      } else if (initialClipId && accent === '全部') {
         const found = list.findIndex((c) => c.clip_id === initialClipId)
         setIndex(found >= 0 ? found : 0)
       } else {
@@ -101,7 +157,7 @@ export default function ContextClipsModal({
       setError(err?.offline || isDeviceOffline() ? '当前处于离线模式，原声语境检索需联网使用' : (err?.message || '加载原声切片失败'))
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [open, term, accent, preferOther, initialClipId])
+  }, [open, term, isSingle, singleEp, singleSubIdx, accent, preferOther, initialClipId])
 
   const clips = useMemo(() => (Array.isArray(payload?.clips) ? payload.clips : []), [payload])
   const clip = clips[index] || null
@@ -189,37 +245,45 @@ export default function ContextClipsModal({
     const onKey = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
       if (e.key === 'Escape') { e.preventDefault(); onClose?.() }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev() }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); goNext() }
+      else if (!isSingle && e.key === 'ArrowLeft') { e.preventDefault(); goPrev() }
+      else if (!isSingle && e.key === 'ArrowRight') { e.preventDefault(); goNext() }
       else if (e.code === 'Space') { e.preventDefault(); togglePlay() }
       else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); seekAndPlay(true) }
       else if (e.key === 's' || e.key === 'S') { e.preventDefault(); setSlowMode((v) => !v) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose, goPrev, goNext, togglePlay, seekAndPlay])
+  }, [open, isSingle, onClose, goPrev, goNext, togglePlay, seekAndPlay])
 
   if (!open) return null
-  const accents = Array.isArray(payload?.accents) ? payload.accents : []
+  const accents = !isSingle && Array.isArray(payload?.accents) ? payload.accents : []
   const totalAll = Number(payload?.total_all || 0)
+  const headerTitle = isSingle ? (singleClip?.label || `EP ${singleEp} · 第 ${singleSubIdx + 1} 句`) : term
 
   const jumpToEpisode = () => {
     if (!clip) return
-    onClose?.()
-    navigate(`/episode/${clip.episode}?type=sentence&index=${clip.sub_index}`)
+    const fromPath = location.pathname + location.search
+    const fromLabel = labelForPath(location.pathname)
+    if (!isSingle) {
+      writeClipsResume({ path: fromPath, term: String(term || '').trim(), accent, index })
+    }
+    if (location.pathname.startsWith('/episode/')) onClose?.()
+    navigate(`/episode/${clip.episode}?type=sentence&index=${clip.sub_index}`, {
+      state: { fromLabel, fromPath },
+    })
   }
 
   return (
-    <div className="cc-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label={`原声语境 ${term}`}>
+    <div className="cc-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label={isSingle ? `原句预览 ${headerTitle}` : `原声语境 ${term}`}>
       <div className="cc-modal" onClick={(e) => e.stopPropagation()}>
         <div className="cc-header">
           <div className="cc-title-wrap">
-            <span className="cc-title-badge"><Icon name="film" size={14} /><span>原声语境</span></span>
-            <h3 className="cc-term" title={term}>{term}</h3>
+            <span className="cc-title-badge"><Icon name="film" size={14} /><span>{isSingle ? '原句预览' : '原声语境'}</span></span>
+            <h3 className="cc-term" title={headerTitle}>{headerTitle}</h3>
           </div>
           <div className="cc-header-right">
-            {clips.length > 0 && <span className="cc-counter">{index + 1} / {clips.length}</span>}
-            <button type="button" className="cc-close-btn" data-native-back-close aria-label="关闭原声语境" onClick={onClose}><Icon name="x" size={18} /></button>
+            {!isSingle && clips.length > 0 && <span className="cc-counter">{index + 1} / {clips.length}</span>}
+            <button type="button" className="cc-close-btn" data-native-back-close aria-label={isSingle ? '关闭原句预览' : '关闭原声语境'} onClick={onClose}><Icon name="x" size={18} /></button>
           </div>
         </div>
 
@@ -237,9 +301,9 @@ export default function ContextClipsModal({
         )}
 
         <div className="cc-body">
-          {loading && <div className="cc-state">正在检索全库原声片段…</div>}
+          {loading && <div className="cc-state">{isSingle ? '正在加载原句视频…' : '正在检索全库原声片段…'}</div>}
           {!loading && error && <div className="cc-state cc-state-error">{error}</div>}
-          {!loading && !error && !clip && <div className="cc-state">全库暂未找到包含「{term}」的视频片段</div>}
+          {!loading && !error && !clip && <div className="cc-state">{isSingle ? '暂未找到该句对应的原声视频片段' : `全库暂未找到包含「${term}」的视频片段`}</div>}
 
           {!loading && !error && clip && (
             <>
@@ -266,7 +330,7 @@ export default function ContextClipsModal({
               </div>
 
               <div className="cc-subtitle-box">
-                <p className="cc-en-text">{highlightPhrase(clip.en_text, term, payload?.match_mode)}</p>
+                <p className="cc-en-text">{isSingle ? clip.en_text : highlightPhrase(clip.en_text, term, payload?.match_mode)}</p>
                 {showCn && clip.cn_text && <p className="cc-cn-text">{clip.cn_text}</p>}
                 {showContext && (clip.prev_en || clip.next_en) && (
                   <div className="cc-ctx-lines">
@@ -286,13 +350,13 @@ export default function ContextClipsModal({
                 </div>
               </div>
 
-              <div className="cc-controls">
-                <button type="button" className="cc-ctrl-btn" onClick={goPrev} disabled={index <= 0}><Icon name="chevronLeft" size={16} /><span>上一条</span></button>
+              <div className={`cc-controls${isSingle ? ' cc-controls-single' : ''}`}>
+                {!isSingle && <button type="button" className="cc-ctrl-btn" onClick={goPrev} disabled={index <= 0}><Icon name="chevronLeft" size={16} /><span>上一条</span></button>}
                 <button type="button" className="cc-ctrl-btn" onClick={() => seekAndPlay(true)}><Icon name="rotateCcw" size={15} /><span>重播</span></button>
                 <button type="button" className="cc-ctrl-btn primary" onClick={togglePlay}><Icon name={isPlaying ? 'pause' : 'play'} size={15} /><span>{isPlaying ? '暂停' : '播放'}</span></button>
                 <button type="button" className={`cc-ctrl-btn${slowMode ? ' active' : ''}`} onClick={() => setSlowMode((v) => !v)}><span>0.75x</span></button>
                 <button type="button" className={`cc-ctrl-btn${loopClip ? ' active' : ''}`} onClick={() => setLoopClip((v) => !v)}><Icon name="repeat" size={15} /><span>循环</span></button>
-                <button type="button" className="cc-ctrl-btn" onClick={goNext} disabled={index >= clips.length - 1}><span>下一条</span><Icon name="chevronRight" size={16} /></button>
+                {!isSingle && <button type="button" className="cc-ctrl-btn" onClick={goNext} disabled={index >= clips.length - 1}><span>下一条</span><Icon name="chevronRight" size={16} /></button>}
               </div>
 
               <div className="cc-footer">
@@ -302,7 +366,7 @@ export default function ContextClipsModal({
                 </div>
                 <button type="button" className="cc-jump-btn" onClick={jumpToEpisode}><span>进入原集</span><Icon name="externalLink" size={14} /></button>
               </div>
-              <div className="cc-kbd-hint">快捷键：←/→ 切换 · Space 播放/暂停 · R 重播 · S 0.75x 慢速 · Esc 关闭</div>
+              <div className="cc-kbd-hint">{isSingle ? '快捷键：Space 播放/暂停 · R 重播 · S 0.75x 慢速 · Esc 关闭' : '快捷键：←/→ 切换 · Space 播放/暂停 · R 重播 · S 0.75x 慢速 · Esc 关闭'}</div>
             </>
           )}
         </div>

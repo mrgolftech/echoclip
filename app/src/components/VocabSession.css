@@ -31,7 +31,7 @@
 .vs-example { padding-top: 10px; border-top: 1px dashed var(--border-color); display: flex; flex-direction: column; gap: 4px; }
 .vs-ex-en { margin: 0; font-size: 14.5px; color: var(--text-primary); line-height: 1.55; }
 .vs-ex-cn { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
-.vs-ex-link { align-self: flex-start; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.vs-ex-link { align-self: flex-start; margin-top: 2px; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; cursor: pointer; }
 .vs-ex-link:hover { text-decoration: underline; }
 .vs-cap-hint { margin: 4px 0 0; padding: 6px 9px; border-radius: 7px; background: var(--bg-elevated); color: var(--text-muted); font-size: 12px; line-height: 1.45; }
 .vs-mcq-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

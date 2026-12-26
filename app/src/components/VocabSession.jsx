@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import api from '../services/api'
 import { playWordAudio } from '../lib/media-utils.js'
 import { Icon } from './Icons.jsx'
+import { clearClipsResume } from '../lib/navigation.js'
 import ContextClipsModal from './ContextClipsModal.jsx'
 import './VocabSession.css'
 
@@ -20,22 +20,42 @@ function buildOptions(item) {
   return out
 }
 
-export default function VocabSession({ deckTitle, initialItems, onExit, onRestart }) {
+export default function VocabSession({
+  deckId, deckTitle, initialItems, initialProgress = null, onProgressChange, onExit, onRestart,
+}) {
   const audioRef = useRef(null)
   const [mode, setMode] = useState(() => {
     try { return localStorage.getItem(MODE_KEY) === 'mcq' ? 'mcq' : 'recall' } catch { return 'recall' }
   })
-  const [queue, setQueue] = useState(() => initialItems || [])
-  const [cursor, setCursor] = useState(0)
-  const [revealed, setRevealed] = useState(false)
-  const [pickedOpt, setPickedOpt] = useState(null)
+  const [queue, setQueue] = useState(() => initialProgress?.queue || initialItems || [])
+  const [cursor, setCursor] = useState(() => Number(initialProgress?.cursor || 0))
+  const [revealed, setRevealed] = useState(() => Boolean(initialProgress?.revealed))
+  const [pickedOpt, setPickedOpt] = useState(() => initialProgress?.pickedOpt ?? null)
   const [capHint, setCapHint] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [clipsTerm, setClipsTerm] = useState('')
-  const [stats, setStats] = useState({ reviewed: 0, known: 0, forgotWords: [] })
+  const [clipsModal, setClipsModal] = useState({ open: false, term: '', singleClip: null })
+  const [stats, setStats] = useState(() => initialProgress?.stats || { reviewed: 0, known: 0, forgotWords: [] })
+  const restoredCursorRef = useRef(initialProgress ? Number(initialProgress.cursor || 0) : -1)
+  const openWordClips = useCallback((word) => {
+    setClipsModal({ open: true, term: String(word || ''), singleClip: null })
+  }, [])
+  const openSentencePreview = useCallback((episode, subIndex) => {
+    if (!episode || !Number.isInteger(subIndex)) return
+    setClipsModal({ open: true, term: '', singleClip: { episode, subIndex } })
+  }, [])
+  const closeClipsModal = useCallback(() => {
+    setClipsModal({ open: false, term: '', singleClip: null })
+  }, [])
+  const modalOpen = clipsModal.open
 
   const item = queue[cursor] || null
   const isDone = cursor >= queue.length
+
+  useEffect(() => { clearClipsResume() }, [])
+
+  useEffect(() => {
+    onProgressChange?.({ deckId, deckTitle, queue, cursor, revealed, pickedOpt, stats })
+  }, [deckId, deckTitle, queue, cursor, revealed, pickedOpt, stats, onProgressChange])
 
   const changeMode = (next) => {
     setMode(next)
@@ -44,13 +64,18 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
   }
 
   useEffect(() => {
-    setRevealed(false)
-    setPickedOpt(null)
-    setCapHint('')
-    if (item?.word && !clipsTerm) {
+    if (restoredCursorRef.current === cursor) {
+      restoredCursorRef.current = -1
+    } else {
+      setRevealed(false)
+      setPickedOpt(null)
+      setCapHint('')
+    }
+    if (item?.word && !modalOpen) {
       playWordAudio(item.word, audioRef, 'us')
     }
-  }, [cursor, item?.word, clipsTerm])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- do not reset revealed/pickedOpt when closing clips modal
+  }, [cursor, item?.word])
 
   const options = useMemo(() => (item ? buildOptions(item) : []), [item])
 
@@ -97,7 +122,7 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
   }
 
   useEffect(() => {
-    if (isDone || clipsTerm) return undefined
+    if (isDone || modalOpen) return undefined
     const onKey = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
       if (mode === 'recall') {
@@ -114,7 +139,7 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isDone, clipsTerm, mode, revealed, pickedOpt, recordAndAdvance])
+  }, [isDone, modalOpen, mode, revealed, pickedOpt, recordAndAdvance])
 
   if (isDone) {
     const acc = stats.reviewed > 0 ? Math.round((stats.known / stats.reviewed) * 100) : 100
@@ -131,7 +156,7 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
           {stats.forgotWords.length > 0 && (
             <div className="vs-audio-row">
               {stats.forgotWords.map((w) => (
-                <button key={w} type="button" className="vs-audio-pill" onClick={() => setClipsTerm(w)}>
+                <button key={w} type="button" className="vs-audio-pill" onClick={() => openWordClips(w)}>
                   <Icon name="film" size={13} /><span>{w}</span>
                 </button>
               ))}
@@ -142,12 +167,21 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
             <button type="button" className="vs-secondary-btn" onClick={onExit}>返回词书</button>
           </div>
         </div>
-        <ContextClipsModal open={Boolean(clipsTerm)} term={clipsTerm} onClose={() => setClipsTerm('')} />
+        <ContextClipsModal open={clipsModal.open} term={clipsModal.term} singleClip={clipsModal.singleClip} onClose={closeClipsModal} />
       </div>
     )
   }
 
   const pct = queue.length > 0 ? Math.round((cursor / queue.length) * 100) : 0
+  const hasClipStats = Number.isFinite(item.clip_episode_count)
+  const clipEpCount = hasClipStats ? Number(item.clip_episode_count) : Number(item.episode_count || 0)
+  const clipTotal = Number.isFinite(item.clip_count) ? Number(item.clip_count) : 0
+  const clipCountLabel = clipEpCount > 0
+    ? (clipTotal > 0 ? `${clipEpCount} 集 · ${clipTotal > 40 ? '40+' : clipTotal} 条切片连播` : `${clipEpCount} 集切片连播`)
+    : '检索切片'
+  const epMetaLabel = hasClipStats
+    ? (clipEpCount > 0 ? `原声命中 ${clipEpCount} 集 · EP ${item.episode}` : `词表收录 ${item.episode_count} 集 · EP ${item.episode}`)
+    : `出现在 ${item.episode_count} 集视频 · EP ${item.episode}`
 
   return (
     <div className="vs-wrap">
@@ -170,7 +204,7 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
             <span className={`vs-badge ${item.kind === 'review' ? 'is-review' : 'is-new'}`}>{item.kind === 'review' ? '复习巩固' : '新词学习'}</span>
             {item.type && <span className="vs-badge">{item.type}</span>}
           </div>
-          <span className="vs-ep-meta">出现在 {item.episode_count} 集视频 · EP {item.episode}</span>
+          <span className="vs-ep-meta">{epMetaLabel}</span>
         </div>
 
         <div className="vs-word-hero">
@@ -185,10 +219,10 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
           </div>
         </div>
 
-        <button type="button" className="vs-clips-btn" onClick={() => setClipsTerm(item.word)}>
+        <button type="button" className="vs-clips-btn" onClick={() => openWordClips(item.word)}>
           <span className="vs-clips-btn-left">
             <Icon name="film" size={16} />
-            <span>原声视频语境 · {item.episode_count} 集切片连播</span>
+            <span>原声视频语境 · {clipCountLabel}</span>
           </span>
           <Icon name="chevronRight" size={16} />
         </button>
@@ -223,7 +257,16 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
               <div className="vs-example">
                 <p className="vs-ex-en">{item.example_en}</p>
                 {item.example_cn && <p className="vs-ex-cn">{item.example_cn}</p>}
-                <Link className="vs-ex-link" to={`/episode/${item.episode}?type=sentence&index=${item.sub_index}`}>前往 EP {item.episode} 原句精听 →</Link>
+                {Number.isInteger(item.sub_index) && item.episode ? (
+                  <button
+                    type="button"
+                    className="vs-ex-link"
+                    onClick={() => openSentencePreview(item.episode, item.sub_index)}
+                  >
+                    <Icon name="play" size={12} />
+                    <span>弹窗预览 EP {item.episode} 原句视频</span>
+                  </button>
+                ) : null}
               </div>
             )}
             {capHint && <p className="vs-cap-hint">{capHint}</p>}
@@ -244,7 +287,7 @@ export default function VocabSession({ deckTitle, initialItems, onExit, onRestar
         )}
       </article>
 
-      <ContextClipsModal open={Boolean(clipsTerm)} term={clipsTerm} onClose={() => setClipsTerm('')} />
+      <ContextClipsModal open={clipsModal.open} term={clipsModal.term} singleClip={clipsModal.singleClip} onClose={closeClipsModal} />
     </div>
   )
 }

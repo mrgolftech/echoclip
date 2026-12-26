@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
+import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import { enrichVocabItemsWithDict, findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
 import './Notebooks.css'
@@ -21,6 +22,8 @@ export default function Notebooks() {
   const [modal, setModal] = useState(null)
   const [modalInput, setModalInput] = useState('')
   const [modalBusy, setModalBusy] = useState(false)
+  const [previewState, setPreviewState] = useState({ open: false, term: '', singleClip: null })
+  const closePreview = useCallback(() => setPreviewState({ open: false, term: '', singleClip: null }), [])
 
   const loadDetail = useCallback(async (nbId, preferredTab, name) => {
     setDetailLoading(true)
@@ -100,6 +103,10 @@ export default function Notebooks() {
     setSelected(nb); setOpenMenuId(null)
     setSearchParams({ notebookId: nb.id, tab: detailTab }, { replace: true })
     loadDetail(nb.id, null, nb.name)
+  }
+  const selectDetailTab = (nextTab) => {
+    setDetailTab(nextTab)
+    if (selected) setSearchParams({ notebookId: selected.id, tab: nextTab }, { replace: true })
   }
   const closeModal = () => { if (!modalBusy) { setModal(null); setModalInput('') } }
   const openModal = (type, target = null, initInput = '') => { setOpenMenuId(null); setModal({ type, target }); setModalInput(initInput) }
@@ -209,8 +216,8 @@ export default function Notebooks() {
               <div className="deck-ws-title"><h2>{detail.notebook.name}</h2></div>
               <div className="deck-ws-controls">
                 <div className="deck-segmented" role="tablist" aria-label="复习本内容类型">
-                  <button type="button" role="tab" aria-selected={detailTab === 'sentence'} className={detailTab === 'sentence' ? 'active' : ''} onClick={() => setDetailTab('sentence')}><Icon name="messageSquare" size={14} /><span>句子 ({detail.totalSentenceCount})</span></button>
-                  <button type="button" role="tab" aria-selected={detailTab === 'vocab'} className={detailTab === 'vocab' ? 'active' : ''} onClick={() => setDetailTab('vocab')}><Icon name="bookOpen" size={14} /><span>词汇 ({detail.totalVocabCount})</span></button>
+                  <button type="button" role="tab" aria-selected={detailTab === 'sentence'} className={detailTab === 'sentence' ? 'active' : ''} onClick={() => selectDetailTab('sentence')}><Icon name="messageSquare" size={14} /><span>句子 ({detail.totalSentenceCount})</span></button>
+                  <button type="button" role="tab" aria-selected={detailTab === 'vocab'} className={detailTab === 'vocab' ? 'active' : ''} onClick={() => selectDetailTab('vocab')}><Icon name="bookOpen" size={14} /><span>词汇 ({detail.totalVocabCount})</span></button>
                 </div>
                 {detailTab === 'sentence' && detail.sentences.length > 0 && <Link to={'/notebooks/' + selected.id + '/review?type=sentence'} className="deck-start-btn"><Icon name="play" size={13} /><span>{selected.dueSentenceCount > 0 ? '复习句子 (' + selected.dueSentenceCount + ')' : '开始句子练习'}</span></Link>}
                 {detailTab === 'vocab' && detail.vocabs.length > 0 && <Link to={'/notebooks/' + selected.id + '/review?type=vocab'} className="deck-start-btn"><Icon name="play" size={13} /><span>{selected.dueVocabCount > 0 ? '复习词汇 (' + selected.dueVocabCount + ')' : '开始词汇练习'}</span></Link>}
@@ -226,7 +233,11 @@ export default function Notebooks() {
                   <footer className="deck-item-footer">
                     <span className="deck-source-chip">EP {s.episode} · {s.title}</span>
                     <div className="deck-item-actions">
-                      <Link to={'/episode/' + s.episode + (Number.isInteger(s.subIndex) ? '?type=sentence&index=' + s.subIndex : '')} className="deck-study-link"><Icon name="play" size={12} />原视频</Link>
+                      {s.episode > 0 && Number.isInteger(s.subIndex) ? (
+                        <button type="button" className="deck-study-link" onClick={() => setPreviewState({ open: true, term: '', singleClip: { episode: s.episode, subIndex: s.subIndex } })}><Icon name="play" size={12} />预览</button>
+                      ) : (
+                        <Link to={'/episode/' + s.episode} state={{ fromLabel: '返回复习本', fromPath: selected ? `/notebooks?notebookId=${selected.id}&tab=${detailTab}` : '/notebooks' }} className="deck-study-link"><Icon name="play" size={12} />原视频</Link>
+                      )}
                       <button type="button" className="deck-remove-btn" aria-label="移出复习本" title="移出复习本" onClick={() => openModal('deleteItem', { type: 'sentence', id: s.notebookItemId })}><Icon name="trash2" size={14} /></button>
                     </div>
                   </footer>
@@ -245,7 +256,7 @@ export default function Notebooks() {
                   <footer className="deck-item-footer compact">
                     <span className="deck-source-chip">EP {v.episode}</span>
                     <div className="deck-item-actions">
-                      <Link to={'/episode/' + v.episode + (Number.isInteger(v.vocabIndex) ? '?type=vocab&index=' + v.vocabIndex : '')} className="deck-study-link">原课</Link>
+                      <button type="button" className="deck-study-link" onClick={() => setPreviewState({ open: true, term: v.word, singleClip: null })}>语境</button>
                       <button type="button" className="deck-remove-btn" aria-label="移出复习本" title="移出复习本" onClick={() => openModal('deleteItem', { type: 'vocab', id: v.notebookItemId })}><Icon name="trash2" size={14} /></button>
                     </div>
                   </footer>
@@ -274,6 +285,7 @@ export default function Notebooks() {
           </div>
         </div>
       )}
+      <ContextClipsModal open={previewState.open} term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
     </section>
   )
 }

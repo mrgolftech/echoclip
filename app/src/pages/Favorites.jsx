@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
+import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import { BRAND } from '../config/brand.js'
 import { findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
@@ -27,10 +28,14 @@ function processData(favorites, vMap, tMap, vcbMap) {
 
 export default function Favorites() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const audioRef = useRef(null)
   const initTab = searchParams.get('tab')
   const [tab, setTab] = useState(['videos', 'sentences', 'vocab', 'words'].includes(initTab) ? (initTab === 'vocab' ? 'words' : initTab) : 'videos')
+  const selectTab = (next) => {
+    setTab(next)
+    setSearchParams(next === 'videos' ? {} : { tab: next }, { replace: true })
+  }
   const [keyword, setKeyword] = useState('')
   const [raw, setRaw] = useState([])
   const [videoMap, setVideoMap] = useState({})
@@ -42,6 +47,8 @@ export default function Favorites() {
   const [notebookName, setNotebookName] = useState('')
   const [notebookBusy, setNotebookBusy] = useState(false)
   const [notebookMessage, setNotebookMessage] = useState('')
+  const [previewState, setPreviewState] = useState({ open: false, term: '', singleClip: null })
+  const closePreview = useCallback(() => setPreviewState({ open: false, term: '', singleClip: null }), [])
 
   useEffect(() => {
     let cancelled = false
@@ -79,11 +86,20 @@ export default function Favorites() {
     setRaw((prev) => prev.filter((i) => i.id !== id))
     try { await api.removeFavorite(id) } catch {}
   }
+  const favReturnState = { fromLabel: '返回收藏', fromPath: tab === 'videos' ? '/favorites' : '/favorites?tab=' + tab }
   const goStudy = (item, type) => {
     const resolved = type === 'sentence' ? item.subIndex : item.vocabIndex
     const m = String(item.itemId ?? '').match(/^(\d+)/)
     const idx = Number.isInteger(resolved) ? resolved : (m ? Number.parseInt(m[1], 10) : 0)
-    navigate('/episode/' + item.episode + '?mode=intensive&type=' + type + '&index=' + idx)
+    if (type === 'sentence' && item.episode > 0 && Number.isInteger(idx)) {
+      setPreviewState({ open: true, term: '', singleClip: { episode: item.episode, subIndex: idx } })
+      return
+    }
+    if (type === 'vocab' && item.word) {
+      setPreviewState({ open: true, term: item.word, singleClip: null })
+      return
+    }
+    navigate('/episode/' + item.episode + '?mode=intensive&type=' + type + '&index=' + idx, { state: favReturnState })
   }
   const closeNotebook = () => { if (!notebookBusy) { setNotebookTarget(null); setNotebookName(''); setNotebookMessage('') } }
   const openNotebook = async (item, itemType) => {
@@ -133,7 +149,7 @@ export default function Favorites() {
 
       <div className="lib-toolbar"><div className="lib-segmented" role="tablist" aria-label="收藏分类">
         {tabMeta.map(({ id, label, icon, count }) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => selectTab(id)}>
             <Icon name={icon} size={15} /><span>{label}</span><span className="lib-tab-count">{count}</span>
           </button>
         ))}
@@ -148,7 +164,7 @@ export default function Favorites() {
         </div>
       ) : tab === 'videos' ? (
         <div className="lib-video-grid">{activeData.map((item) => (
-          <Link to={'/episode/' + (item.episode || item.video_id)} className="lib-video-card" key={item.id}>
+          <Link to={'/episode/' + (item.episode || item.video_id)} state={favReturnState} className="lib-video-card" key={item.id}>
             <div className="lib-video-cover">
               <img src={item.cover} alt={item.title} loading="lazy" />
               <span className="lib-ep-pill">EP {item.episode}</span>
@@ -170,7 +186,7 @@ export default function Favorites() {
               <span className="lib-source-chip">EP {item.episode} · {item.videoTitle}</span>
               <div className="lib-card-actions">
                 <button type="button" className="lib-btn-ghost" onClick={() => openNotebook(item, 'sentence')}><Icon name="bookOpen" size={14} />加入复习本</button>
-                <button type="button" className="lib-btn-accent" onClick={() => goStudy(item, 'sentence')}><Icon name="play" size={13} />精听原句</button>
+                <button type="button" className="lib-btn-accent" onClick={() => goStudy(item, 'sentence')}><Icon name="play" size={13} />预览原句</button>
                 <button type="button" className="lib-btn-icon" title="移除收藏" aria-label="移除收藏" onClick={(e) => removeFav(item.id, e)}><Icon name="trash2" size={15} /></button>
               </div>
             </footer>
@@ -211,6 +227,7 @@ export default function Favorites() {
           </div>
         </div>
       )}
+      <ContextClipsModal open={previewState.open} term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
     </section>
   )
 }

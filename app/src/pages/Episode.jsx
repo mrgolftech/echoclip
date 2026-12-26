@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { isSoftOffline } from '../services/api'
 import {
   MOBILE_MODE_MAP,
@@ -108,8 +108,23 @@ function parseCues(transcript, vocab = []) {
 export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const { episode } = useParams()
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const resolvedEpisode = demoMode ? demoEpisode : episode
   const navigate = useNavigate()
+  const originState = useMemo(() => (
+    location.state?.fromPath
+      ? { fromLabel: location.state.fromLabel || '返回', fromPath: location.state.fromPath, hops: Number(location.state.hops || 0) }
+      : null
+  ), [location.state])
+  const nextHopState = originState ? { ...originState, hops: originState.hops + 1 } : undefined
+  const handleBackNav = useCallback(() => {
+    if (originState) {
+      if (originState.hops === 0 && window.history.state?.idx > 0) { navigate(-1); return }
+      navigate(originState.fromPath)
+      return
+    }
+    navigate('/')
+  }, [navigate, originState])
   const repo = useMemo(() => createEpisodeRepo(demoMode), [demoMode])
   const clock = useMemo(() => createPlaybackClock(0), [])
 
@@ -944,13 +959,15 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
         <div className="episode-header-left">
           {demoMode
             ? <button type="button" className="header-home-link" onClick={() => showActionMessage('当前为试用课程')}><PlayerIcon name="chevLeft" size={16} /> <span>返回</span></button>
-            : <Link to="/" className="header-home-link"><PlayerIcon name="chevLeft" size={16} /> <span>课程库</span></Link>}
+            : originState
+              ? <button type="button" className="header-home-link" onClick={handleBackNav}><PlayerIcon name="chevLeft" size={16} /> <span>{originState.fromLabel}</span></button>
+              : <Link to="/" className="header-home-link"><PlayerIcon name="chevLeft" size={16} /> <span>课程库</span></Link>}
           <span className="header-ep-badge">EP {video.episode}</span>
           <h1 className="header-ep-title" title={video.title}>{video.title}</h1>
           {!demoMode && (
             <div className="header-ep-pager">
-              {video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} className="header-nav-link" title={`上一期：${video.prevVideo.title}`} aria-label="上一期"><PlayerIcon name="chevLeft" size={15} /></Link>}
-              {video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} className="header-nav-link next" title={`下一期：${video.nextVideo.title}`} aria-label="下一期"><PlayerIcon name="chevRight" size={15} /></Link>}
+              {video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="header-nav-link" title={`上一期：${video.prevVideo.title}`} aria-label="上一期"><PlayerIcon name="chevLeft" size={15} /></Link>}
+              {video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="header-nav-link next" title={`下一期：${video.nextVideo.title}`} aria-label="下一期"><PlayerIcon name="chevRight" size={15} /></Link>}
             </div>
           )}
         </div>
@@ -1004,9 +1021,11 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       <div className="video-overlay-left">
                         {demoMode
                           ? <button type="button" className="video-overlay-button" title="首页" aria-label="首页" onClick={() => showActionMessage('当前为试用课程')}><Icon name="home" size={16} /></button>
-                          : <Link to="/" className="video-overlay-button" title="首页" aria-label="首页"><Icon name="home" size={16} /></Link>}
-                        {!demoMode && video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} className="video-overlay-button" title="上一期" aria-label="上一期"><PlayerIcon name="chevLeft" size={16} /></Link>}
-                        {!demoMode && video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} className="video-overlay-button" title="下一期" aria-label="下一期"><PlayerIcon name="chevRight" size={16} /></Link>}
+                          : originState
+                            ? <button type="button" className="video-overlay-button" title={originState.fromLabel} aria-label={originState.fromLabel} onClick={handleBackNav}><Icon name="arrowLeft" size={16} /></button>
+                            : <Link to="/" className="video-overlay-button" title="首页" aria-label="首页"><Icon name="home" size={16} /></Link>}
+                        {!demoMode && video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="video-overlay-button" title="上一期" aria-label="上一期"><PlayerIcon name="chevLeft" size={16} /></Link>}
+                        {!demoMode && video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="video-overlay-button" title="下一期" aria-label="下一期"><PlayerIcon name="chevRight" size={16} /></Link>}
                       </div>
                       <div className="video-title-badge">
                         {badgeVocab.map((item, idx) => <span key={item.id || idx} className="badge-vocab-item"><strong>{item.word}</strong><span>{item.meaning || item.definition || item.translation || item.type}</span></span>)}

@@ -11,6 +11,7 @@ import './VocabCenter.css'
 const DECK_KEY = 'echoclip_active_vocab_deck'
 const GOAL_KEY = 'echoclip_vocab_daily_goal'
 const ORDER_KEY = 'echoclip_vocab_order'
+const SESSION_KEY = 'echoclip_active_vocab_session'
 const GOALS = [10, 15, 20, 30]
 const ORDERS = [
   { id: 'freq', label: '高频优先' },
@@ -18,9 +19,26 @@ const ORDERS = [
   { id: 'episode', label: '按课程' },
 ]
 
+function readSavedSession() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null')
+    if (!raw || !Array.isArray(raw.queue) || !raw.queue.length) return null
+    if (Date.now() - Number(raw.savedAt || 0) > 6 * 3600 * 1000) return null
+    return raw
+  } catch { return null }
+}
+
+function writeSavedSession(data) {
+  try {
+    if (!data) sessionStorage.removeItem(SESSION_KEY)
+    else sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ...data, savedAt: Date.now() }))
+  } catch {}
+}
+
 export default function VocabCenter() {
   const [searchParams, setSearchParams] = useSearchParams()
   const detailDeckId = searchParams.get('deck') || ''
+  const isSessionUrl = searchParams.get('session') === '1'
   const audioRef = useRef(null)
   const [summary, setSummary] = useState(null)
   const [decks, setDecks] = useState([])
@@ -35,7 +53,7 @@ export default function VocabCenter() {
   })
   const [loading, setLoading] = useState(true)
   const [offlineError, setOfflineError] = useState(() => isDeviceOffline())
-  const [sessionState, setSessionState] = useState(null)
+  const [sessionState, setSessionState] = useState(() => (isSessionUrl ? readSavedSession() : null))
   const [startingDeckId, setStartingDeckId] = useState('')
   const [wordFilter, setWordFilter] = useState('all')
   const [wordQuery, setWordQuery] = useState('')
@@ -96,6 +114,18 @@ export default function VocabCenter() {
   const detailDeck = detailDeckId ? (decks.find((d) => d.id === detailDeckId) || null) : null
   const totalDue = decks.reduce((s, d) => s + Number(d.due || 0), 0)
 
+  useEffect(() => {
+    if (isSessionUrl) {
+      setSessionState((prev) => prev || readSavedSession())
+    } else {
+      setSessionState(null)
+    }
+  }, [isSessionUrl])
+
+  const persistSessionProgress = useCallback((snap) => {
+    writeSavedSession(snap)
+  }, [])
+
   const startSession = async (deck) => {
     if (!deck || startingDeckId) return
     rememberDeck(deck.id)
@@ -107,22 +137,38 @@ export default function VocabCenter() {
         window.alert(deck.id === 'learned' ? '暂无已学课程词条，先去学习几集课程吧' : '该词书当前暂无待背新词或到期复习词')
         return
       }
-      setSessionState({ deckId: deck.id, deckTitle: deck.title, items })
+      const fresh = { deckId: deck.id, deckTitle: deck.title, queue: items, cursor: 0, revealed: false, pickedOpt: null, stats: { reviewed: 0, known: 0, forgotWords: [] } }
+      writeSavedSession(fresh)
+      setSessionState(fresh)
+      const nextParams = detailDeckId ? { deck: detailDeckId, session: '1' } : { session: '1' }
+      setSearchParams(nextParams)
     } catch (err) {
       window.alert(err?.message || '生成背词计划失败，请稍后重试')
     } finally { setStartingDeckId('') }
   }
 
-  if (sessionState) {
+  const exitSession = () => {
+    writeSavedSession(null)
+    setSessionState(null)
+    setSearchParams(detailDeckId ? { deck: detailDeckId } : {}, { replace: true })
+    loadDecks()
+    if (detailDeckId) loadWords(detailDeckId, wordFilter, wordQuery.trim(), wordPage)
+  }
+
+  if (isSessionUrl && sessionState) {
     return (
       <section className="vc-page">
         <VocabSession
-          key={sessionState.deckId + '-' + sessionState.items.length}
+          key={sessionState.deckId + '-' + (sessionState.queue?.length || 0) + '-' + (sessionState.savedAt || 0)}
+          deckId={sessionState.deckId}
           deckTitle={sessionState.deckTitle}
-          initialItems={sessionState.items}
-          onExit={() => { setSessionState(null); loadDecks(); if (detailDeckId) loadWords(detailDeckId, wordFilter, wordQuery.trim(), wordPage) }}
+          initialItems={sessionState.queue}
+          initialProgress={sessionState}
+          onProgressChange={persistSessionProgress}
+          onExit={exitSession}
           onRestart={() => {
             const target = decks.find((d) => d.id === sessionState.deckId) || recentDeck
+            writeSavedSession(null)
             setSessionState(null)
             if (target) startSession(target)
           }}
@@ -196,7 +242,7 @@ export default function VocabCenter() {
                     <div className="vc-word-line">
                       <strong>{w.word}</strong>
                       <small>{w.type}</small>
-                      <small>{w.episode_count} 集</small>
+                      <small>{Number(w.clip_episode_count) > 0 ? `${w.clip_episode_count} 集` : `词表 ${w.episode_count} 集`}</small>
                       {w.familiarity_level >= 3 && <small className="vc-lv-tag">已掌握</small>}
                     </div>
                     <span className="vc-word-meaning">{w.meaning}</span>

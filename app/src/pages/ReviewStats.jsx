@@ -136,7 +136,7 @@ export default function ReviewStats() {
           <div className="rs-card-head"><h2>最近学习课程</h2><Link to="/" className="rs-card-link">全部课程 <Icon name="chevronRight" size={14} /></Link></div>
           {recentEpisodes.length > 0 ? (
             <div className="rs-ep-list">{recentEpisodes.map((ep) => (
-              <Link key={ep.video_id + '-' + ep.episode} to={'/episode/' + ep.episode + (ep.last_sentence > 0 ? '?type=sentence&index=' + ep.last_sentence : '')} className="rs-ep-row">
+              <Link key={ep.video_id + '-' + ep.episode} to={'/episode/' + ep.episode + (ep.last_sentence > 0 ? '?type=sentence&index=' + ep.last_sentence : '')} state={{ fromLabel: '返回统计', fromPath: '/review-stats' }} className="rs-ep-row">
                 <span className="rs-ep-num">EP {ep.episode}</span>
                 <div className="rs-ep-info"><b>{ep.title}</b><span>{formatShortTime(ep.updated_at)}</span></div>
                 <span className={'rs-ep-status' + (ep.completed ? ' is-done' : '')}>{ep.completed ? '已完成' : '第 ' + (ep.last_sentence || 1) + ' 句'}</span>

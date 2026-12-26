@@ -32,6 +32,7 @@
 .cc-mini-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-secondary); color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .cc-mini-toggle.active { border-color: var(--accent-ring); background: var(--accent-light); color: var(--accent); }
 .cc-controls { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary); }
+.cc-controls.cc-controls-single { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cc-ctrl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 38px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 9px; background: var(--bg-card); color: var(--text-primary); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s, color 0.15s; }
 .cc-ctrl-btn:hover:not(:disabled) { background: var(--bg-elevated); }
 .cc-ctrl-btn:disabled { opacity: 0.42; cursor: not-allowed; }
@@ -56,12 +57,13 @@
   .cc-subtitle-box { padding: 12px 14px 10px; }
   .cc-en-text { font-size: 15px; }
   .cc-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 10px 14px; gap: 7px; }
-  .cc-controls .cc-ctrl-btn:nth-child(1) { order: 1; }
-  .cc-controls .cc-ctrl-btn:nth-child(3) { order: 2; }
-  .cc-controls .cc-ctrl-btn:nth-child(6) { order: 3; }
-  .cc-controls .cc-ctrl-btn:nth-child(2) { order: 4; }
-  .cc-controls .cc-ctrl-btn:nth-child(4) { order: 5; }
-  .cc-controls .cc-ctrl-btn:nth-child(5) { order: 6; }
+  .cc-controls.cc-controls-single { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(1) { order: 1; }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(3) { order: 2; }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(6) { order: 3; }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(2) { order: 4; }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(4) { order: 5; }
+  .cc-controls:not(.cc-controls-single) .cc-ctrl-btn:nth-child(5) { order: 6; }
   .cc-footer { padding: 10px 14px 12px; }
   .cc-kbd-hint { display: none; }
 }

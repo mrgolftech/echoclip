@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { queryAll, queryOne, run } from '../db/connection';
 import { authMiddleware } from '../middleware/auth';
 import { AuthRequest } from '../types';
-import { getCachedVocabOccurrences, getDatabaseVideoId } from '../services/videoCache';
+import { getCachedClipStats, getCachedVocabOccurrences, getDatabaseVideoId } from '../services/videoCache';
 import {
   CatalogWord,
   DECK_DEFINITIONS,
@@ -51,12 +51,14 @@ function isDueState(st: ReviewRow | undefined, nowStr: string): boolean {
   return !st.next_review_at || st.next_review_at <= nowStr;
 }
 
-function serializeWord(w: CatalogWord, st?: ReviewRow, nowStr?: string) {
+function serializeWord(w: CatalogWord, st?: ReviewRow, nowStr?: string, withClipStats = false) {
   const lv = st ? Number(st.familiarity_level || 0) : -1;
+  const clipStats = withClipStats ? getCachedClipStats(w.word) : null;
   return {
     word: w.word, is_phrase: w.isPhrase, type: w.type, meaning: w.meaning, phonetic: w.phonetic,
     example_en: w.exampleEn, example_cn: w.exampleCn,
     episode: w.episode, video_id: w.videoId, sub_index: w.subIndex, episode_count: w.episodeCount,
+    ...(clipStats ? { clip_episode_count: clipStats.clipEpisodeCount, clip_count: clipStats.clipCount } : {}),
     familiarity_level: lv,
     review_count: st ? Number(st.review_count || 0) : 0,
     next_review_at: st?.next_review_at || null,
@@ -74,10 +76,16 @@ router.get('/occurrences', (req: Request, res: Response) => {
 router.get('/hot-expressions', (req: Request, res: Response) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 48, 6), 60);
   const cat = getVocabCatalog();
-  const list = cat.hotExpressions.slice(0, limit).map((w) => ({
-    word: w.word, is_phrase: w.isPhrase, type: w.type, meaning: w.meaning,
-    episode_count: w.episodeCount, episode: w.episode,
-  }));
+  const list = cat.hotExpressions.slice(0, limit).map((w) => {
+    const clipStats = getCachedClipStats(w.word);
+    return {
+      word: w.word, is_phrase: w.isPhrase, type: w.type, meaning: w.meaning,
+      episode_count: w.episodeCount,
+      clip_episode_count: clipStats.clipEpisodeCount,
+      clip_count: clipStats.clipCount,
+      episode: w.episode,
+    };
+  });
   res.json({ success: true, data: { total_catalog: cat.all.length, expressions: list } });
 });
 
@@ -149,7 +157,7 @@ router.get('/decks/:deckId/words', authMiddleware, (req: AuthRequest, res: Respo
   else if (filter === 'due') words = words.filter((w) => isDueState(stateMap.get(w.key), nowStr));
 
   const total = words.length;
-  const slice = words.slice((page - 1) * pageSize, page * pageSize).map((w) => serializeWord(w, stateMap.get(w.key), nowStr));
+  const slice = words.slice((page - 1) * pageSize, page * pageSize).map((w) => serializeWord(w, stateMap.get(w.key), nowStr, true));
   res.json({ success: true, data: { deck_id: deckId, total, page, page_size: pageSize, items: slice } });
 });
 
@@ -198,7 +206,7 @@ router.get('/decks/:deckId/session', authMiddleware, (req: AuthRequest, res: Res
   const queue = [...dueList, ...newList].map((w) => {
     const st = stateMap.get(w.key);
     return {
-      ...serializeWord(w, st, nowStr),
+      ...serializeWord(w, st, nowStr, true),
       kind: st ? 'review' : 'new',
       distractors: pickDistractorMeanings(cat.all, w, 3),
     };

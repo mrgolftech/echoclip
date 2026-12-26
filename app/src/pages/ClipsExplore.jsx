@@ -27,8 +27,9 @@ function pushRecentQuery(q) {
 export default function ClipsExplore() {
   const [searchParams, setSearchParams] = useSearchParams()
   const urlQ = searchParams.get('q') || ''
+  const urlTab = searchParams.get('tab') || 'all'
   const [input, setInput] = useState(urlQ)
-  const [tab, setTab] = useState('all') // 'all' | 'phrase' | 'word'
+  const [tab, setTab] = useState(['all', 'phrase', 'word'].includes(urlTab) ? urlTab : 'all')
   const [expressions, setExpressions] = useState([])
   const [totalCatalog, setTotalCatalog] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -59,18 +60,29 @@ export default function ClipsExplore() {
     return () => { active = false }
   }, [])
 
+  const selectTab = (nextTab) => {
+    setTab(nextTab)
+    const next = {}
+    if (nextTab !== 'all') next.tab = nextTab
+    if (activeTerm) next.q = activeTerm
+    setSearchParams(next, { replace: true })
+  }
+
   const openTerm = (term) => {
     const clean = String(term || '').trim()
     if (!clean) return
     setInput(clean)
     setActiveTerm(clean)
     setRecent(pushRecentQuery(clean))
-    setSearchParams({ q: clean }, { replace: true })
+    const next = { q: clean }
+    if (tab !== 'all') next.tab = tab
+    setSearchParams(next, { replace: true })
   }
 
   const closeModal = () => {
     setActiveTerm('')
-    if (searchParams.get('q')) setSearchParams({}, { replace: true })
+    const next = tab !== 'all' ? { tab } : {}
+    setSearchParams(next, { replace: true })
   }
 
   const filtered = useMemo(() => {
@@ -119,7 +131,7 @@ export default function ClipsExplore() {
         </div>
         <div className="ce-tabs" role="tablist" aria-label="筛选表达类型">
           {[['all', '全部'], ['phrase', '地道短语'], ['word', '高频单词']].map(([id, lbl]) => (
-            <button key={id} type="button" className={`ce-tab-btn${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{lbl}</button>
+            <button key={id} type="button" className={`ce-tab-btn${tab === id ? ' active' : ''}`} onClick={() => selectTab(id)}>{lbl}</button>
           ))}
         </div>
       </div>
@@ -132,7 +144,7 @@ export default function ClipsExplore() {
             <button key={item.word} type="button" className="ce-card" onClick={() => openTerm(item.word)}>
               <div className="ce-card-top">
                 <strong className="ce-card-word">{item.word}</strong>
-                <span className="ce-card-count"><Icon name="play" size={11} />{item.episode_count} 集</span>
+                <span className="ce-card-count"><Icon name="play" size={11} />{Number(item.clip_episode_count) > 0 ? item.clip_episode_count : item.episode_count} 集</span>
               </div>
               <p className="ce-card-meaning">{item.meaning || '点击查看真实语境'}</p>
               <div className="ce-card-foot">

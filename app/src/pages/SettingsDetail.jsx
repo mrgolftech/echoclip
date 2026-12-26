@@ -187,7 +187,7 @@ export default function SettingsDetail({ user, onUserUpdate }) {
               </div>
               {offlineData.items?.length ? offlineData.items.map((item) => (
                 <article key={item.episode} className="offline-row">
-                  <Link to={`/episode/${item.episode}`} className="offline-row-link">
+                  <Link to={`/episode/${item.episode}`} state={{ fromLabel: '返回缓存', fromPath: '/settings/offline' }} className="offline-row-link">
                     <span className="offline-ep-badge">EP {item.episode}</span>
                     <div className="offline-row-info">
                       <b>{item.title || `第 ${item.episode} 期`}</b>

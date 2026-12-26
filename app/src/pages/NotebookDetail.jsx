@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
+import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import { enrichVocabItemsWithDict, escapeRegex, findVocabEntry, loadVideoLookupMaps, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './NotebookDetail.css'
 
@@ -65,6 +66,7 @@ export default function NotebookDetail() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const type = searchParams.get('type') === 'vocab' ? 'vocab' : 'sentence'
+  const resumeKey = `echoclip_nb_review_${notebookId}_${type}`
 
   const [loading, setLoading] = useState(true)
   const [items, setItems] = useState([])
@@ -72,6 +74,7 @@ export default function NotebookDetail() {
   const [revealed, setRevealed] = useState(false)
   const [finished, setFinished] = useState(false)
   const [playingClip, setPlayingClip] = useState(false)
+  const [previewClip, setPreviewClip] = useState(null)
   const knownCount = useRef(0)
   const unknownCount = useRef(0)
   const advancingRef = useRef(false)
@@ -132,16 +135,35 @@ export default function NotebookDetail() {
       }).filter((i) => (type === 'sentence' ? i.en : i.word))
       const finalItems = type === 'vocab' ? await enrichVocabItemsWithDict(enriched) : enriched
       setItems(finalItems)
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(resumeKey) || 'null')
+        if (saved && Date.now() - Number(saved.savedAt || 0) < 30 * 60 * 1000 && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < finalItems.length) {
+          setIndex(saved.index)
+          setRevealed(Boolean(saved.revealed))
+          knownCount.current = Number(saved.known || 0)
+          unknownCount.current = Number(saved.unknown || 0)
+        }
+      } catch {}
     } catch (e) { console.error('load review error:', e) } finally { setLoading(false) }
-  }, [notebookId, type])
+  }, [notebookId, resumeKey, type])
+
+  useEffect(() => {
+    if (loading || finished || !items.length) return
+    try {
+      sessionStorage.setItem(resumeKey, JSON.stringify({
+        index, revealed, known: knownCount.current, unknown: unknownCount.current, savedAt: Date.now(),
+      }))
+    } catch {}
+  }, [loading, finished, items.length, index, revealed, resumeKey])
+
+  const clearResume = useCallback(() => {
+    try { sessionStorage.removeItem(resumeKey) } catch {}
+  }, [resumeKey])
 
   useEffect(() => { loadSession() }, [loadSession])
 
   const current = items[index], total = items.length, isLast = index >= total - 1
   const progress = total > 0 ? ((index + 1) / total) * 100 : 0
-  const studyLink = current?.episode
-    ? '/episode/' + current.episode + (current.subtitleIndex != null ? '?type=sentence&index=' + current.subtitleIndex : '')
-    : '/'
 
   const playSentenceClip = useCallback((item, e) => {
     e?.stopPropagation?.()
@@ -180,10 +202,13 @@ export default function NotebookDetail() {
     setTimeout(() => {
       stopClip()
       advancingRef.current = false
-      if (isLast) setFinished(true)
+      if (isLast) { clearResume(); setFinished(true) }
       else { setRevealed(false); setIndex((i) => Math.min(i + 1, total - 1)) }
     }, isVocab ? (known ? 550 : 380) : 260)
-  }, [current, notebookId, isLast, stopClip, total])
+  }, [clearResume, current, notebookId, isLast, stopClip, total])
+
+  const exitReview = () => { clearResume(); navigate('/notebooks') }
+  const restartReview = () => { clearResume(); loadSession() }
 
   if (loading) return <section className="rvs-page"><div className="rvs-loading">准备复习卡片中…</div></section>
   if (finished) {
@@ -193,27 +218,32 @@ export default function NotebookDetail() {
         <h2>本轮复习完成</h2>
         <p className="rvs-done-sub">共完成 <b>{knownCount.current + unknownCount.current}</b> 条{type === 'sentence' ? '句子' : '词汇'}复习，记录已同步至学习统计</p>
         <div className="rvs-done-metrics"><div><strong className="is-green">{knownCount.current}</strong><span>已记住</span></div><div><strong className="is-amber">{unknownCount.current}</strong><span>需加强</span></div></div>
-        <div className="rvs-done-actions"><button type="button" className="rvs-btn-secondary" onClick={loadSession}>再练一轮</button><button type="button" className="rvs-btn-primary" onClick={() => navigate('/notebooks')}>返回复习</button></div>
+        <div className="rvs-done-actions"><button type="button" className="rvs-btn-secondary" onClick={restartReview}>再练一轮</button><button type="button" className="rvs-btn-primary" onClick={exitReview}>返回复习</button></div>
       </div></section>
     )
   }
 
   const distractors = type === 'vocab' ? items.filter((it) => it.vocabId !== current?.vocabId) : []
+  const openPreview = (item) => {
+    if (!item?.episode || !Number.isInteger(item.subtitleIndex)) return
+    stopClip()
+    setPreviewClip({ episode: item.episode, subIndex: item.subtitleIndex })
+  }
   return (
     <section className={'rvs-page' + (type === 'sentence' && current ? ' has-dock' : '')}>
       <header className="rvs-head">
-        <button type="button" className="rvs-back" onClick={() => navigate('/notebooks')}><Icon name="arrowLeft" size={17} /><span>返回复习</span></button>
+        <button type="button" className="rvs-back" onClick={exitReview}><Icon name="arrowLeft" size={17} /><span>返回复习</span></button>
         <h1>{type === 'sentence' ? '句子复习' : '词汇复习'}</h1>
         <span className="rvs-counter"><b>{total ? index + 1 : 0}</b> / {total}</span>
       </header>
       <div className="rvs-progress" aria-hidden="true"><div className="rvs-progress-fill" style={{ width: progress + '%' }} /></div>
 
       {current ? (type === 'sentence' ? (
-        <SentenceCard item={current} revealed={revealed} setRevealed={setRevealed} studyLink={studyLink} playingClip={playingClip} onPlayClip={(e) => playSentenceClip(current, e)} />
+        <SentenceCard item={current} revealed={revealed} setRevealed={setRevealed} onPreview={() => openPreview(current)} playingClip={playingClip} onPlayClip={(e) => playSentenceClip(current, e)} />
       ) : (
         <VocabReviewCard key={current.vocabId || index} item={current} distractors={distractors} onResult={handleResult} />
       )) : (
-        <div className="rvs-empty-card"><p>当前复习本还没有{type === 'sentence' ? '句子' : '词汇'}可复习</p><button type="button" className="rvs-btn-primary" onClick={() => navigate('/notebooks')}>返回复习本</button></div>
+        <div className="rvs-empty-card"><p>当前复习本还没有{type === 'sentence' ? '句子' : '词汇'}可复习</p><button type="button" className="rvs-btn-primary" onClick={exitReview}>返回复习本</button></div>
       )}
 
       {current && type === 'sentence' && (
@@ -226,11 +256,12 @@ export default function NotebookDetail() {
           )}
         </div>
       )}
+      <ContextClipsModal open={Boolean(previewClip)} singleClip={previewClip} onClose={() => setPreviewClip(null)} />
     </section>
   )
 }
 
-function SentenceCard({ item, revealed, setRevealed, studyLink, playingClip, onPlayClip }) {
+function SentenceCard({ item, revealed, setRevealed, onPreview, playingClip, onPlayClip }) {
   if (!item) return null
   const expressions = Array.isArray(item.analysis?.expressions) ? item.analysis.expressions.slice(0, 4) : []
   return (
@@ -257,7 +288,11 @@ function SentenceCard({ item, revealed, setRevealed, studyLink, playingClip, onP
           {item.analysis?.context && <div className="rvs-note-block"><h4>语境背景</h4><p>{item.analysis.context}</p></div>}
           <div className="rvs-source-bar">
             <span className="rvs-source-meta">EP {item.episode} · {item.title}</span>
-            <Link to={studyLink} className="rvs-source-link" onClick={(e) => e.stopPropagation()}><span>去原视频第 {(item.subtitleIndex ?? 0) + 1} 句</span><Icon name="chevronRight" size={14} /></Link>
+            {item.episode > 0 && (
+              <button type="button" className="rvs-source-link" onClick={(e) => { e.stopPropagation(); onPreview?.() }}>
+                <Icon name="play" size={12} /><span>预览原视频第 {(item.subtitleIndex ?? 0) + 1} 句</span>
+              </button>
+            )}
           </div>
         </div>
       )}

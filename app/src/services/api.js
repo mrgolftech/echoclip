@@ -111,6 +111,7 @@ const api = {
     if (pin) p.pin = pin
     return request('/api/search/clips?' + qs(p), {}, { cacheTtl: STATIC_TTL })
   },
+  getClip: (episode, index) => request('/api/search/clip?' + qs({ episode, index }), {}, { cacheTtl: STATIC_TTL }),
   getVocabOccurrences: (word, exclude_video_id = '') => request('/api/vocab/occurrences?' + qs({ word, exclude_video_id }), {}, { cacheTtl: STATIC_TTL }),
   getHotExpressions: (limit = 48) => request('/api/vocab/hot-expressions?' + qs({ limit }), {}, { cacheTtl: STATIC_TTL }),
   getVocabDecks: () => request('/api/vocab/decks', {}, { cacheTtl: CACHE_TTL }),

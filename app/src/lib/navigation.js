@@ -38,3 +38,26 @@ export const SIDEBAR_NAV_GROUPS = [
 
 export const navigationKindForWidth = (w) => w >= NAV_BREAKPOINT_PX ? 'desktop-sidebar' : 'mobile-bottom-nav'
 export const appShellForPath = (p) => /^\/episode\/[^/]+\/?$/.test(p) ? 'episode' : 'primary'
+
+export const CLIPS_RESUME_KEY = 'echoclip_clips_resume'
+
+export function readClipsResume(currentPath) {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(CLIPS_RESUME_KEY) || 'null')
+    if (!raw || !raw.term) return null
+    if (Date.now() - Number(raw.savedAt || 0) > 10 * 60 * 1000) return null
+    if (currentPath && raw.path !== currentPath) return null
+    return raw
+  } catch { return null }
+}
+
+export function writeClipsResume(data) {
+  try {
+    if (!data) sessionStorage.removeItem(CLIPS_RESUME_KEY)
+    else sessionStorage.setItem(CLIPS_RESUME_KEY, JSON.stringify({ ...data, savedAt: Date.now() }))
+  } catch {}
+}
+
+export function clearClipsResume() {
+  writeClipsResume(null)
+}
