@@ -1,9 +1,9 @@
 export const STUDY_MODES = [
   { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' }, { id: 'cn', label: '纯中' },
-  { id: 'intensive', label: '精讲' }, { id: 'dictation', label: '听写' }, { id: 'cloze', label: '填空' }, { id: 'vocab', label: '词表' },
+  { id: 'intensive', label: '精讲' }, { id: 'shadowing', label: '跟读' }, { id: 'dictation', label: '听写' }, { id: 'cloze', label: '填空' }, { id: 'vocab', label: '词表' },
 ]
 export const MOBILE_MODE_MAP = [
-  { id: 'intensive', label: '精讲' }, { id: 'en', label: '跟读' }, { id: 'dictation', label: '听写' }, { id: 'vocab', label: '词表' },
+  { id: 'intensive', label: '精讲' }, { id: 'shadowing', label: '跟读' }, { id: 'dictation', label: '听写' }, { id: 'vocab', label: '词表' },
 ]
 export const MOBILE_PRIMARY_MODES = [
   { id: 'cn', label: '纯中' }, { id: 'cloze', label: '填空' }, { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' },

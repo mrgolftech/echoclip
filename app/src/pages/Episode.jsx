@@ -36,6 +36,7 @@ import { PlayerIcon } from '../components/episode/EpisodeIcons.jsx'
 import { CueProgressBar, PlayerProgressBar, PlayerToolbar } from '../components/episode/PlayerControls.jsx'
 import { ActiveCueWords, ClozeCue, RecordingControls, TranscriptPanel } from '../components/episode/TranscriptPanel.jsx'
 import DictationStudio from '../components/episode/DictationStudio.jsx'
+import ShadowingStudio from '../components/episode/ShadowingStudio.jsx'
 import EpisodeOverlays from '../components/episode/EpisodeModals.jsx'
 import './Episode.css'
 
@@ -131,7 +132,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [video, setVideo] = useState(null)
   const [loading, setLoading] = useState(true)
   const [studyMode, setStudyMode] = useState(readStoredStudyMode)
-  const [shadowingMode, setShadowingMode] = useState(false)
+  const shadowingMode = studyMode === 'shadowing'
   const [currentCueIndex, setCurrentCueIndex] = useState(0)
   const [duration, setDuration] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -168,8 +169,13 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const [isInNotebook, setIsInNotebook] = useState(false)
   const [nbModal, setNbModal] = useState({ open: false, target: null, list: [], loading: false, name: '', creating: false, addingId: null, message: null })
   const [recordingIndex, setRecordingIndex] = useState(null)
+  const [recordingStartedAt, setRecordingStartedAt] = useState(0)
+  const [recordingStream, setRecordingStream] = useState(null)
+  const [recordingMetaMap, setRecordingMetaMap] = useState({})
+  const [recordingError, setRecordingError] = useState('')
   const [recordedIndices, setRecordedIndices] = useState(() => new Set())
   const [playingRecordingIndex, setPlayingRecordingIndex] = useState(null)
+  const [comparePhase, setComparePhase] = useState('idle')
   const [actionMessage, setActionMessage] = useState('')
   const [dictatedIndices, setDictatedIndices] = useState(() => new Set())
   const [themeMode, setThemeMode] = useState(getStoredTheme)
@@ -187,6 +193,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const isPlayingRef = useRef(false), currentCueIndexRef = useRef(0)
   const mediaRecorderRef = useRef(null), mediaStreamRef = useRef(null)
   const recordingBlobsRef = useRef({}), recordingAudioRef = useRef(null), recordingObjectUrlRef = useRef(null)
+  const recordingMaxTimerRef = useRef(null), compareTimerRef = useRef(null), compareActiveRef = useRef(false)
+  const recordingStartAtRef = useRef(0), onRecEndedRef = useRef(null)
 
   const transcript = useMemo(() => transcriptOf(video), [video])
   const parsedCues = useMemo(() => parseCues(transcript, video?.vocab), [transcript, video?.vocab])
@@ -200,7 +208,19 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   useEffect(() => subscribeThemeChange(({ mode }) => setThemeMode(mode)), [])
 
+  const stopComparePlayback = useCallback(() => {
+    compareActiveRef.current = false
+    if (compareTimerRef.current !== null) { window.clearTimeout(compareTimerRef.current); compareTimerRef.current = null }
+    if (tempSliceRef.current?.isCompare) {
+      tempSliceRef.current = null
+      if (mediaRef.current) { mediaRef.current.pause(); mediaRef.current.playbackRate = playbackRate }
+    }
+    onRecEndedRef.current = null
+    setComparePhase('idle')
+  }, [playbackRate])
+
   const stopRecordingPlayback = useCallback(() => {
+    onRecEndedRef.current = null
     if (recordingAudioRef.current) { recordingAudioRef.current.pause(); recordingAudioRef.current.currentTime = 0; recordingAudioRef.current = null }
     if (recordingObjectUrlRef.current) { URL.revokeObjectURL(recordingObjectUrlRef.current); recordingObjectUrlRef.current = null }
     setPlayingRecordingIndex(null)
@@ -262,7 +282,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setCurrentCueIndex(0); clock.reset(0); setDuration(0); setIsPlaying(false); abRangeRef.current = null; setAbPoints([])
     setSentenceFavoriteIds({}); setIsVideoFavorite(false); setVideoFavoriteId(null); setIsVideoStudied(false)
     setIsInNotebook(false); setNbModal((m) => ({ ...m, open: false, target: null, message: null, name: '' }))
-    setRecordingIndex(null); previousTimeRef.current = 0
+    setRecordingIndex(null); setRecordingStartedAt(0); setRecordingStream(null); setRecordingError(''); setComparePhase('idle'); previousTimeRef.current = 0
     const offlineData = offlineSupported && !demoMode ? getOfflineEpisodeData(resolvedEpisode) : null
     const offlineNow = isSoftOffline()
     if (offlineData) {
@@ -379,19 +399,27 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [video?.id])
 
   useEffect(() => {
-    if (!video?.id) { setRecordedIndices(new Set()); recordingBlobsRef.current = {}; return undefined }
+    if (!video?.id) { setRecordedIndices(new Set()); setRecordingMetaMap({}); recordingBlobsRef.current = {}; return undefined }
     let cancelled = false
     recordingStore.getIndicesForVideo(video.id).then(async (indices) => {
       if (cancelled) return
       setRecordedIndices(new Set(indices))
-      const blobs = {}
-      await Promise.all(indices.map(async (i) => { const b = await recordingStore.get(video.id, i); if (b) blobs[i] = b }))
-      if (!cancelled) recordingBlobsRef.current = blobs
+      const blobs = {}, metas = {}
+      await Promise.all(indices.map(async (i) => {
+        const entry = await recordingStore.getEntry(video.id, i)
+        if (entry?.blob) {
+          blobs[i] = entry.blob
+          metas[i] = { duration: entry.duration, updatedAt: entry.updatedAt }
+        }
+      }))
+      if (!cancelled) { recordingBlobsRef.current = blobs; setRecordingMetaMap(metas) }
     }).catch(() => {})
     return () => { cancelled = true }
   }, [video?.id])
 
   useEffect(() => () => {
+    if (recordingMaxTimerRef.current !== null) window.clearTimeout(recordingMaxTimerRef.current)
+    if (compareTimerRef.current !== null) window.clearTimeout(compareTimerRef.current)
     if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop()
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop())
     recordingAudioRef.current?.pause()
@@ -424,13 +452,21 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     const nextIdx = Math.min(Math.max(index, 0), Math.max(transcript.length - 1, 0))
     const cue = transcript[nextIdx]
     if (!cue || !mediaRef.current) return
+    stopComparePlayback()
+    stopRecordingPlayback()
+    if (mediaRecorderRef.current?.state === 'recording') {
+      if (recordingMaxTimerRef.current !== null) { window.clearTimeout(recordingMaxTimerRef.current); recordingMaxTimerRef.current = null }
+      mediaRecorderRef.current.stop()
+      setRecordingIndex(null); setRecordingStartedAt(0); setRecordingStream(null)
+    }
+    setRecordingError('')
     const curAb = abRangeRef.current
     if (curAb && (cue.start < curAb[0] - 0.1 || cue.start >= curAb[1] - 0.05)) { abRangeRef.current = null; setAbPoints([]) }
     cancelPendingRestore()
     mediaRef.current.currentTime = cue.start; previousTimeRef.current = cue.start
     clock.set(cue.start); setCurrentCueIndex(nextIdx)
     if (autoplay) mediaRef.current.play().catch(() => {})
-  }, [cancelPendingRestore, clock, transcript])
+  }, [cancelPendingRestore, clock, stopComparePlayback, stopRecordingPlayback, transcript])
 
   const handleSelectCue = useCallback((idx) => seekToCue(idx, isPlayingRef.current), [seekToCue])
 
@@ -661,65 +697,166 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const toggleRecording = useCallback(async (idx) => {
     const index = idx ?? currentCueIndexRef.current
     if (!video?.id || !Number.isInteger(index)) return
-    if (idx !== undefined) setCurrentCueIndex(idx)
+    if (idx !== undefined && idx !== currentCueIndexRef.current) setCurrentCueIndex(idx)
+    stopComparePlayback()
     stopRecordingPlayback()
+    setRecordingError('')
     if (recordingIndex === index) {
+      if (recordingMaxTimerRef.current !== null) { window.clearTimeout(recordingMaxTimerRef.current); recordingMaxTimerRef.current = null }
       if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop()
-      setRecordingIndex(null); showActionMessage('已停止录音'); return
+      setRecordingIndex(null); setRecordingStartedAt(0); setRecordingStream(null)
+      showActionMessage('已停止录音 · 仅存本机')
+      return
     }
-    if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop()
+    if (mediaRecorderRef.current?.state === 'recording') {
+      if (recordingMaxTimerRef.current !== null) { window.clearTimeout(recordingMaxTimerRef.current); recordingMaxTimerRef.current = null }
+      mediaRecorderRef.current.stop()
+    }
+    tempSliceRef.current = null
+    if (mediaRef.current && !mediaRef.current.paused) mediaRef.current.pause()
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      const msg = window.isSecureContext
+        ? '当前浏览器不支持本地录音功能，请尝试升级浏览器'
+        : '本地录音需要 HTTPS 安全连接（或 localhost / 原生 App）'
+      setRecordingError(msg); showActionMessage(msg); return
+    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
       mediaStreamRef.current = stream
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : ''
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {})
-      const chunks = [], recVid = video.id
+      setRecordingStream(stream)
+      const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']
+      const mimeType = candidates.find((m) => MediaRecorder.isTypeSupported?.(m)) || ''
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      const chunks = [], recVid = video.id, startAt = Date.now()
+      recordingStartAtRef.current = startAt
       mediaRecorderRef.current = recorder
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data) }
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data) }
       recorder.onstop = async () => {
+        if (recordingMaxTimerRef.current !== null) { window.clearTimeout(recordingMaxTimerRef.current); recordingMaxTimerRef.current = null }
         stream.getTracks().forEach((t) => t.stop())
-        if (mediaStreamRef.current === stream) mediaStreamRef.current = null
-        if (!chunks.length) return
-        const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
-        try { recordingBlobsRef.current[index] = blob; await recordingStore.save(recVid, index, blob); setRecordedIndices((c) => new Set([...c, index])) }
-        catch { showActionMessage('录音保存失败') }
+        if (mediaStreamRef.current === stream) { mediaStreamRef.current = null; setRecordingStream(null) }
+        setRecordingIndex(null); setRecordingStartedAt(0)
+        if (!chunks.length) { setRecordingError('未采集到有效音频，请检查麦克风后重试'); return }
+        const recType = recorder.mimeType || mimeType || 'audio/webm'
+        const blob = new Blob(chunks, { type: recType })
+        const recDur = Math.max(0.1, (Date.now() - startAt) / 1000)
+        try {
+          recordingBlobsRef.current[index] = blob
+          await recordingStore.save(recVid, index, blob, { duration: recDur, updatedAt: Date.now() })
+          setRecordedIndices((c) => new Set([...c, index]))
+          setRecordingMetaMap((m) => ({ ...m, [index]: { duration: recDur, updatedAt: Date.now() } }))
+        } catch {
+          setRecordingError('本机存储空间不足或 IndexedDB 不可用，录音保存失败')
+          showActionMessage('录音保存失败')
+        }
       }
-      setRecordingIndex(index); recorder.start(); showActionMessage('正在录音')
+      setRecordingIndex(index); setRecordingStartedAt(startAt); recorder.start(200)
+      recordingMaxTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current === recorder && recorder.state === 'recording') {
+          recorder.stop()
+          showActionMessage('已达单句 30 秒上限，自动停止并保存')
+        }
+      }, 30000)
     } catch (err) {
-      setRecordingIndex(null)
-      window.alert(err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' ? '请允许麦克风权限以使用录音功能' : '录音失败，请检查麦克风设备')
+      setRecordingIndex(null); setRecordingStartedAt(0); setRecordingStream(null)
+      const name = err?.name || ''
+      const msg = (name === 'NotAllowedError' || name === 'PermissionDeniedError')
+        ? '麦克风权限未开启，请在系统或浏览器设置中允许后重试'
+        : (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+          ? '未检测到可用麦克风设备'
+          : '无法启动录音，请检查麦克风设备或稍后重试'
+      setRecordingError(msg); showActionMessage(msg)
     }
-  }, [recordingIndex, showActionMessage, stopRecordingPlayback, video?.id])
+  }, [recordingIndex, showActionMessage, stopComparePlayback, stopRecordingPlayback, video?.id])
 
-  const playRecording = useCallback(async (index) => {
-    if (!video?.id || !Number.isInteger(index)) return
-    if (playingRecordingIndex === index) return stopRecordingPlayback()
+  const playRecording = useCallback(async (index, { onEnded } = {}) => {
+    if (!video?.id || !Number.isInteger(index)) { onEnded?.(); return }
+    if (!onEnded && playingRecordingIndex === index) { stopComparePlayback(); stopRecordingPlayback(); return }
+    if (!onEnded) stopComparePlayback()
     stopRecordingPlayback()
     try {
-      const blob = recordingBlobsRef.current[index] || await recordingStore.get(video.id, index)
-      if (!blob) { setRecordedIndices((c) => { const n = new Set(c); n.delete(index); return n }); return showActionMessage('录音不存在') }
-      recordingBlobsRef.current[index] = blob
-      const url = URL.createObjectURL(blob), audio = new Audio(url)
+      const entry = recordingBlobsRef.current[index]
+        ? { blob: recordingBlobsRef.current[index], duration: recordingMetaMap[index]?.duration }
+        : await recordingStore.getEntry(video.id, index)
+      if (!entry?.blob) {
+        setRecordedIndices((c) => { const n = new Set(c); n.delete(index); return n })
+        showActionMessage('录音不存在'); onEnded?.(); return
+      }
+      recordingBlobsRef.current[index] = entry.blob
+      const url = URL.createObjectURL(entry.blob), audio = new Audio(url)
       recordingObjectUrlRef.current = url; recordingAudioRef.current = audio
+      onRecEndedRef.current = onEnded || null
+      audio.onloadedmetadata = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0 && !recordingMetaMap[index]?.duration) {
+          setRecordingMetaMap((m) => ({ ...m, [index]: { ...(m[index] || {}), duration: audio.duration } }))
+        }
+      }
       const release = () => {
         if (recordingAudioRef.current !== audio) return
+        const cb = onRecEndedRef.current
+        onRecEndedRef.current = null
         recordingAudioRef.current = null
         if (recordingObjectUrlRef.current === url) { URL.revokeObjectURL(url); recordingObjectUrlRef.current = null }
         setPlayingRecordingIndex(null)
+        cb?.()
       }
       audio.onended = release; audio.onerror = release
       await audio.play(); setPlayingRecordingIndex(index)
-    } catch { stopRecordingPlayback(); showActionMessage('录音播放失败') }
-  }, [playingRecordingIndex, showActionMessage, stopRecordingPlayback, video?.id])
+    } catch {
+      const cb = onRecEndedRef.current
+      stopRecordingPlayback(); showActionMessage('录音播放失败'); cb?.()
+    }
+  }, [playingRecordingIndex, recordingMetaMap, showActionMessage, stopComparePlayback, stopRecordingPlayback, video?.id])
+
+  const startComparePlayback = useCallback((index) => {
+    const cue = transcript[index], m = mediaRef.current
+    if (!cue || !m || !recordedIndices.has(index)) return
+    stopComparePlayback()
+    stopRecordingPlayback()
+    compareActiveRef.current = true
+    setComparePhase('original')
+    const startSec = Number(cue.start) || 0
+    const endSec = Number(cue.end) > startSec ? Number(cue.end) : startSec + 0.5
+    tempSliceRef.current = {
+      end: endSec,
+      restoreRate: playbackRate,
+      isCompare: true,
+      onDone: () => {
+        if (!compareActiveRef.current) return
+        setComparePhase('gap')
+        compareTimerRef.current = window.setTimeout(() => {
+          compareTimerRef.current = null
+          if (!compareActiveRef.current) return
+          setComparePhase('mine')
+          playRecording(index, {
+            onEnded: () => {
+              compareActiveRef.current = false
+              setComparePhase('idle')
+            },
+          })
+        }, 350)
+      },
+    }
+    m.playbackRate = playbackRate
+    m.currentTime = startSec
+    previousTimeRef.current = startSec
+    clock.set(startSec)
+    m.play().catch(() => { stopComparePlayback() })
+  }, [clock, playRecording, playbackRate, recordedIndices, stopComparePlayback, stopRecordingPlayback, transcript])
 
   const deleteRecording = useCallback(async (index) => {
     if (!video?.id || !Number.isInteger(index)) return
+    stopComparePlayback()
     if (playingRecordingIndex === index) stopRecordingPlayback()
     try {
       await recordingStore.delete(video.id, index); delete recordingBlobsRef.current[index]
-      setRecordedIndices((c) => { const n = new Set(c); n.delete(index); return n }); showActionMessage('录音已删除')
+      setRecordedIndices((c) => { const n = new Set(c); n.delete(index); return n })
+      setRecordingMetaMap((m) => { const n = { ...m }; delete n[index]; return n })
+      showActionMessage('录音已删除')
     } catch { showActionMessage('录音删除失败') }
-  }, [playingRecordingIndex, showActionMessage, stopRecordingPlayback, video?.id])
+  }, [playingRecordingIndex, showActionMessage, stopComparePlayback, stopRecordingPlayback, video?.id])
 
   const openNoteSheet = useCallback((idx) => {
     const target = idx ?? currentCueIndexRef.current
@@ -755,13 +892,15 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const playCurrentCueSlow = useCallback(() => {
     const cue = transcript[currentCueIndexRef.current], m = mediaRef.current
     if (!cue || !m) return
+    stopComparePlayback()
+    stopRecordingPlayback()
     tempSliceRef.current = { end: (Number(cue.end) || 0) + 0.12, restoreRate: playbackRate }
     m.playbackRate = 0.75
     m.currentTime = Number(cue.start) || 0
     previousTimeRef.current = m.currentTime
     clock.set(m.currentTime)
     m.play().catch(() => {})
-  }, [clock, playbackRate, transcript])
+  }, [clock, playbackRate, stopComparePlayback, stopRecordingPlayback, transcript])
 
   const playWordSlice = useCallback((startSec, endSec, word) => {
     const m = mediaRef.current
@@ -826,9 +965,9 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [abPoints, clearAbLoop, clock, transcript])
 
   const toggleIntensiveMode = useCallback(() => {
-    setShadowingMode(false); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null)
+    stopComparePlayback(); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null)
     setStudyMode((cur) => (cur === 'intensive' ? (lastSubtitleModeRef.current || 'dual') : 'intensive'))
-  }, [])
+  }, [stopComparePlayback])
   const moveCue = useCallback((dir) => {
     const next = adjacentCueIndex(currentCueIndexRef.current, dir, transcript.length)
     if (next >= 0) seekToCue(next, true)
@@ -847,9 +986,11 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     if (slice) {
       clock.set(time)
       if (time >= slice.end) {
+        const doneCb = slice.onDone
         tempSliceRef.current = null
         m.pause()
         m.playbackRate = slice.restoreRate ?? playbackRate
+        doneCb?.()
       }
       previousTimeRef.current = time
       return
@@ -859,7 +1000,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       m.currentTime = loopTarget; previousTimeRef.current = loopTarget; clock.set(loopTarget)
       setCurrentCueIndex(findActiveCueIndex(transcript, loopTarget)); return
     }
-    if ((pauseAtEnd || studyMode === 'dictation') && cue && shouldPauseAtCueEnd({ previousTime: previousTimeRef.current, currentTime: time, cueEnd: cue.end })) {
+    if ((pauseAtEnd || studyMode === 'dictation' || studyMode === 'shadowing') && cue && shouldPauseAtCueEnd({ previousTime: previousTimeRef.current, currentTime: time, cueEnd: cue.end })) {
       m.pause(); m.currentTime = cue.end; clock.set(cue.end); previousTimeRef.current = cue.end; return
     }
     clock.set(time)
@@ -897,7 +1038,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const handleControlsInteract = useCallback(() => { if (isPlayingRef.current) revealControls(true, 3000) }, [revealControls])
   const playWordAudio = useCallback((word, accent = 'us') => playDictAudio(word, wordAudioRef, accent), [])
   const handleSelectVocab = useCallback((idx, item) => { setSelectedVocabIndex(idx); setVocabDetail(item) }, [])
-  const handleSelectSubtitleMode = useCallback((id) => { setShadowingMode(false); setStudyMode(id); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null) }, [])
+  const handleSelectSubtitleMode = useCallback((id) => { stopComparePlayback(); setStudyMode(id); setShowTranscript(true); setSelectedVocabIndex(null); setVocabDetail(null) }, [stopComparePlayback])
 
   const lookupWordDirect = useCallback(async (term, subtitleIndex, event) => {
     event?.stopPropagation?.()
@@ -972,7 +1113,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
           )}
         </div>
         <nav className="header-mode-tabs" aria-label="学习模式">
-          {STUDY_MODES.map((m) => <button type="button" key={m.id} className={studyMode === m.id ? 'active' : ''} onClick={() => { setStudyMode(m.id); setShowTranscript(true); if (m.id !== 'vocab') { setSelectedVocabIndex(null); setVocabDetail(null) } }}>{m.label}</button>)}
+          {STUDY_MODES.map((m) => <button type="button" key={m.id} className={studyMode === m.id ? 'active' : ''} onClick={() => { stopComparePlayback(); setStudyMode(m.id); setShowTranscript(true); if (m.id !== 'vocab') { setSelectedVocabIndex(null); setVocabDetail(null) } }}>{m.label}</button>)}
         </nav>
         <div className="episode-header-actions">
           <button type="button" title="导出字幕" aria-label="导出字幕" onClick={() => setShowDownloadOptions(true)}><PlayerIcon name="download" size={18} /></button>
@@ -1056,11 +1197,11 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               />
             </div>
             <nav className="mobile-mode-tabs" aria-label="移动端学习模式">
-              <button type="button" className={!shadowingMode && MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? 'active' : ''} onClick={cycleMobilePrimaryMode}>
+              <button type="button" className={MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? 'active' : ''} onClick={cycleMobilePrimaryMode}>
                 <span className="mobile-primary-mode-label">{mobilePrimaryMode.label}<svg className="mobile-primary-mode-switch-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M8 7h12m0 0l-4-4m4 4l-4 4M16 17H4m0 0l4 4m-4-4l4-4" /></svg></span>
               </button>
               {MOBILE_MODE_MAP.map((m) => (
-                <button type="button" key={m.id} className={(shadowingMode && m.id === 'en') || (studyMode === m.id && m.id !== 'en') ? 'active' : ''} onClick={() => { setStudyMode(m.id); setShadowingMode(m.id === 'en'); setShowTranscript(true); if (m.id !== 'vocab') { setSelectedVocabIndex(null); setVocabDetail(null) } }}>{m.label}</button>
+                <button type="button" key={m.id} className={studyMode === m.id ? 'active' : ''} onClick={() => { stopComparePlayback(); setStudyMode(m.id); setShowTranscript(true); if (m.id !== 'vocab') { setSelectedVocabIndex(null); setVocabDetail(null) } }}>{m.label}</button>
               ))}
             </nav>
           </div>
@@ -1070,7 +1211,6 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               <div className="current-cue-header">
                 <div className="current-cue-actions">
                   <span className="current-cue-index">第 {currentCueIndex + 1} / {transcript.length} 句</span>
-                  <button type="button" className="switch-dictation-button" onClick={() => { setShadowingMode(false); setStudyMode('dictation') }}>进入听写</button>
                 </div>
                 <div className="current-cue-tools">
                   <button type="button" className={notes[currentCueIndex] ? 'active' : ''} title={notes[currentCueIndex] ? '编辑笔记' : '添加笔记'} aria-label={notes[currentCueIndex] ? '编辑笔记' : '添加笔记'} onClick={() => openNoteSheet(currentCueIndex)}><Icon name="squarePen" size={16} strokeWidth={1.8} /></button>
@@ -1081,14 +1221,40 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               </div>
               <div className="current-cue-body">
                 {shadowingMode ? (
-                  <div className="shadowing-panel">
-                    <div className="shadowing-en" style={{ fontSize: `${subtitleFontSize}px` }}>{currentCue && <ActiveCueWords tokens={parsedCues[currentCueIndex]?.tokens} cueIndex={currentCueIndex} clock={clock} onLookup={lookupWordDirect} />}</div>
-                    <div className="shadowing-cn">{currentCue?.cn}</div>
-                    <div className="shadowing-actions">
-                      <button type="button" onClick={playCurrentCue}><PlayerIcon name="play" size={16} />重播</button>
-                      <button type="button" onClick={() => moveCue(1)}>下一句<PlayerIcon name="skipForward" size={16} /></button>
-                    </div>
-                  </div>
+                  <ShadowingStudio
+                    cue={currentCue}
+                    cueIndex={currentCueIndex}
+                    totalCues={transcript.length}
+                    tokens={parsedCues[currentCueIndex]?.tokens}
+                    clock={clock}
+                    subtitleFontSize={subtitleFontSize}
+                    hasNote={Boolean(notes[currentCueIndex])}
+                    isFavorite={isFavorite}
+                    isInNotebook={isInNotebook}
+                    recordedIndices={recordedIndices}
+                    recordingIndex={recordingIndex}
+                    recordingStartedAt={recordingStartedAt}
+                    recordingStream={recordingStream}
+                    recordingMetaMap={recordingMetaMap}
+                    recordingError={recordingError}
+                    playingRecordingIndex={playingRecordingIndex}
+                    comparePhase={comparePhase}
+                    isPlaying={isPlaying}
+                    onPlayCue={() => { stopComparePlayback(); stopRecordingPlayback(); tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; playCurrentCue() }}
+                    onPlayCueSlow={playCurrentCueSlow}
+                    onTogglePlay={() => { stopComparePlayback(); stopRecordingPlayback(); togglePlay() }}
+                    onMoveCue={moveCue}
+                    onSelectCue={(i) => seekToCue(i, false)}
+                    onToggleRecord={toggleRecording}
+                    onPlayRecording={playRecording}
+                    onCompare={startComparePlayback}
+                    onStopCompare={stopComparePlayback}
+                    onDeleteRecording={deleteRecording}
+                    onLookup={lookupWordDirect}
+                    onOpenNote={openNoteSheet}
+                    onToggleFavorite={() => toggleFavorite()}
+                    onOpenNotebook={() => openNotebookModal('sentence', currentCue?.id || currentCueIndex, video?.id)}
+                  />
                 ) : studyMode === 'dictation' ? (
                   <DictationStudio
                     cue={currentCue}
@@ -1113,7 +1279,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                   <div className="current-cue-cn">{currentCue.cn}</div>
                 </>}
               </div>
-              {studyMode !== 'cloze' && studyMode !== 'dictation' && <RecordingControls idx={currentCueIndex} hasRecording={recordedIndices.has(currentCueIndex)} isPlayingRec={playingRecordingIndex === currentCueIndex} onPlay={playRecording} onReRecord={toggleRecording} onDelete={deleteRecording} />}
+              {studyMode !== 'cloze' && studyMode !== 'dictation' && studyMode !== 'shadowing' && <RecordingControls idx={currentCueIndex} hasRecording={recordedIndices.has(currentCueIndex)} isPlayingRec={playingRecordingIndex === currentCueIndex} onPlay={playRecording} onReRecord={toggleRecording} onDelete={deleteRecording} />}
               {currentCue && <CueProgressBar clock={clock} cue={currentCue} variant="card" onSeekTime={handleSeekCueTime} />}
             </div>
           </div>

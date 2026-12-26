@@ -55,8 +55,6 @@
 .current-cue-header button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: all .15s; }
 .current-cue-header button:hover { color: var(--accent); background: var(--bg-elevated); }
 .current-cue-header button.active { color: var(--accent-hover); background: var(--accent-soft); }
-.current-cue-header .switch-dictation-button { width: auto; height: 24px; display: inline-flex; align-items: center; padding: 0 9px; border-radius: 6px; background: var(--accent-light); color: var(--accent); font-size: 12px; font-weight: 600; }
-.current-cue-header .switch-dictation-button:hover { background: var(--accent-soft); }
 .current-cue-body { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 14px 18px; text-align: left; }
 .current-cue-en { width: 100%; color: var(--text-primary); font-size: var(--subtitle-font-size, 16px); font-weight: 600; line-height: 1.55; cursor: pointer; }
 .current-cue-cn { width: 100%; color: var(--text-secondary); font-size: var(--subtitle-cn-font-size, 15px); line-height: 1.55; cursor: pointer; }
@@ -163,11 +161,6 @@
 .episode-page .vocab-card-main strong { color: var(--text-primary); font-size: 15px; }
 .episode-page .vocab-card-main small { color: var(--text-muted); font-size: 11px; }
 .episode-page .vocab-card-main > span { color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
-.shadowing-panel { display: flex; flex-direction: column; width: 100%; gap: 14px; }
-.shadowing-en { color: var(--text-primary); font-size: var(--subtitle-font-size, 16px); font-weight: 600; line-height: 1.6; }
-.shadowing-cn { color: var(--text-secondary); font-size: var(--subtitle-cn-font-size, 15px); line-height: 1.6; }
-.shadowing-actions { display: flex; justify-content: center; gap: 12px; }
-.shadowing-actions button { display: inline-flex; align-items: center; gap: 5px; padding: 8px 18px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 13px; cursor: pointer; }
 .vocab-detail-panel { background: var(--bg-secondary); }
 .vocab-detail-toolbar { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 0 18px; background: var(--bg-card); border-bottom: 1px solid var(--border-color); color: var(--text-muted); }
 .vocab-detail-toolbar button, .vocab-detail-actions button, .vocab-detail-counter button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
@@ -318,16 +311,19 @@
 .phonetic { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; font-size: 13px; color: #6b7280; }
 .pos { display: inline-block; padding: 2px 8px; background: #f3f4f6; border-radius: 4px; font-size: 12px; color: #6b7280; margin-bottom: 8px; }
 .definition { font-size: 15px; line-height: 1.6; color: #374151; margin-bottom: 12px; }
+.episode-main.dictation-layout .current-cue-card, .episode-main.shadowing-layout .current-cue-card { min-height: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.episode-main.dictation-layout .current-cue-header, .episode-main.dictation-layout .current-cue-progress, .episode-main.shadowing-layout .current-cue-header, .episode-main.shadowing-layout .current-cue-progress { display: none; }
+.episode-main.dictation-layout .current-cue-body, .episode-main.shadowing-layout .current-cue-body { padding: 4px 0 8px; }
 @media (min-width: 1280px) {
   .episode-app-main { height: 100vh; min-height: 0; overflow: hidden; }
   .episode-page { height: 100vh; min-height: 0; overflow: hidden; }
   .episode-header { display: flex; }
   .episode-main { flex-direction: row; }
-  .episode-main.dictation-layout { position: relative; }
-  .dictation-layout .episode-player-below { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 58%; height: auto; margin: 0; padding: 16px 20px; box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--border-color); background: var(--bg-primary); }
-  .dictation-layout .current-cue-card { flex: none; width: 100%; min-height: 0; height: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  .dictation-layout .current-cue-header, .dictation-layout .current-cue-progress { display: none; }
-  .dictation-layout .current-cue-body { padding: 4px 0 12px; justify-content: flex-start; align-items: stretch; text-align: left; gap: 0; }
+  .episode-main.dictation-layout, .episode-main.shadowing-layout { position: relative; }
+  .dictation-layout .episode-player-below, .shadowing-layout .episode-player-below { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; left: 58%; height: auto; margin: 0; padding: 16px 20px; box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--border-color); background: var(--bg-primary); }
+  .dictation-layout .current-cue-card, .shadowing-layout .current-cue-card { flex: none; width: 100%; min-height: 0; height: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .dictation-layout .current-cue-header, .dictation-layout .current-cue-progress, .shadowing-layout .current-cue-header, .shadowing-layout .current-cue-progress { display: none; }
+  .dictation-layout .current-cue-body, .shadowing-layout .current-cue-body { padding: 4px 0 12px; justify-content: flex-start; align-items: stretch; text-align: left; gap: 0; }
   .episode-player-col { width: 58%; border-right: 0; }
   .episode-player-padding { padding: 14px 20px 10px; }
   .episode-player-below { flex: 1; min-height: 150px; padding: 0 20px 14px; }
@@ -374,7 +370,6 @@
   .episode-main:not(.dictation-layout):not(.shadowing-layout) .episode-player-below { display: none; }
   .episode-player-below { padding: 8px 12px 80px; }
   .episode-main .current-cue-card { min-height: 0; }
-  .episode-main .shadowing-panel { padding: 4px 0; }
   .episode-page .vocab-transcript { background: var(--bg-secondary); border-top: 0; }
   .episode-page .vocab-header { margin: 0; padding: 12px 16px; background: var(--bg-secondary); border: 0; border-radius: 0; }
   .episode-page .vocab-list { padding: 0 12px 80px; }
