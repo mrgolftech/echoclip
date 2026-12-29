@@ -7,8 +7,9 @@ import path from 'path';
 import zlib from 'zlib';
 import { config } from './config';
 import { initDatabase } from './db/connection';
-import { getMediaSourceMode, warmVideoCache } from './services/videoCache';
+import { warmVideoCache } from './services/videoCache';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import { authMiddleware, mediaAuthMiddleware } from './middleware/auth';
 import { apiLimiter, loadRateLimitConfigFromDb } from './middleware/rateLimit';
 import { getSiteConfig, loadSiteConfigFromDb } from './services/audit';
 import videosRouter from './routes/videos';
@@ -29,6 +30,13 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:*; media-src 'self' blob: https: http://127.0.0.1:*; connect-src 'self' https: http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  );
   if (req.url.startsWith('/api-proxy/')) req.url = req.url.slice('/api-proxy'.length);
   next();
 });
@@ -64,12 +72,18 @@ app.use(cors({
   },
 }));
 app.use(morgan(config.environment === 'production' ? 'combined' : 'dev', {
-  skip: (req) => req.path.startsWith('/api/activate/'),
+  skip: (req) =>
+    req.path.startsWith('/api/activate/') ||
+    req.path === '/api/auth/reset-password' ||
+    req.path === '/api/auth/verify-reset-code',
 }));
 app.use(express.json({ limit: config.jsonBodyLimit }));
 
 app.use('/api/', apiLimiter);
-app.use('/media', express.static(config.media.path, { maxAge: '7d' }));
+app.use('/media', mediaAuthMiddleware, express.static(config.media.path, {
+  maxAge: '7d',
+  setHeaders(res) { res.setHeader('Cache-Control', 'private, max-age=604800'); },
+}));
 
 app.use('/api/videos', videosRouter);
 app.use('/api/search', searchRouter);
@@ -80,8 +94,8 @@ app.use('/api/notes', notesRouter);
 app.use('/api/dict', dictRouter);
 app.use('/api/activate', activationRouter);
 app.use('/api/admin', adminRouter);
-app.get('/api/health', (_req, res) => res.json({ success: true, message: 'Server is running', mediaSource: getMediaSourceMode() }));
-app.get('/api/site-notice', (_req, res) => { const s = getSiteConfig(); res.json({ success: true, data: { siteNotice: s.siteNotice, allowRegistration: s.allowRegistration } }); });
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
+app.get('/api/site-notice', authMiddleware, (_req, res) => { const s = getSiteConfig(); res.json({ success: true, data: { siteNotice: s.siteNotice } }); });
 
 const webDistDir = config.web.distDir;
 const webIndexHtml = path.join(webDistDir, 'index.html');
@@ -133,8 +147,18 @@ app.use(express.static(webDistDir, {
     else if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   },
 }));
+const STATIC_EXT_RE = /\.(?:js|mjs|css|map|json|xml|txt|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|eot|mp3|mp4|wav|m4a|srt|vtt|webmanifest)$/i;
 app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/media/') || req.path.startsWith('/__echoclip_offline__/')) return next();
+  const p = req.path || '';
+  if (
+    p.startsWith('/api/') ||
+    p === '/api' ||
+    p.startsWith('/media/') ||
+    p.startsWith('/__echoclip_offline__/') ||
+    p.startsWith('/.') ||
+    p.includes('/.') ||
+    STATIC_EXT_RE.test(p)
+  ) return next();
   if (hasWebIndex || fs.existsSync(webIndexHtml)) {
     res.setHeader('Cache-Control', 'no-cache');
     return res.sendFile(webIndexHtml);

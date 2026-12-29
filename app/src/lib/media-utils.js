@@ -107,14 +107,22 @@ export function speakText(text, rate = 0.92) {
   } catch {}
 }
 
+let wordAudioSeq = 0
+
 export function playWordAudio(word, audioRef, accent = 'us') {
   if (!word) return
-  const fallback = () => speakText(word)
+  const seq = ++wordAudioSeq
+  const fallback = () => { if (seq === wordAudioSeq) speakText(word) }
   try {
     if (audioRef?.current) { audioRef.current.pause(); audioRef.current.currentTime = 0 }
-    const audio = new Audio(api.getDictAudioUrl(word, accent))
-    if (audioRef) audioRef.current = audio
-    audio.onerror = fallback
-    audio.play().catch(fallback)
+    api.fetchDictAudioBlobUrl(word, accent)
+      .then((blobUrl) => {
+        if (seq !== wordAudioSeq) return
+        const audio = new Audio(blobUrl)
+        if (audioRef) audioRef.current = audio
+        audio.onerror = fallback
+        audio.play().catch(fallback)
+      })
+      .catch(fallback)
   } catch { fallback() }
 }

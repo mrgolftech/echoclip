@@ -14,7 +14,24 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  security-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm run install:all
+      - name: Run lint, typecheck, build, and security gate
+        run: npm run check
+
   build-and-push:
+    needs: security-check
     runs-on: ubuntu-latest
     permissions:
       contents: read

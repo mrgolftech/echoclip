@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
+import { authMiddleware } from '../middleware/auth';
 import { lookupDictionary, resolveWordAudioFile } from '../services/dictionary';
 
 const router = Router();
+router.use(authMiddleware);
 
 router.post('/lookup', async (req: Request, res: Response) => {
   const rawTerm = typeof req.body?.term === 'string' && req.body.term.trim() ? req.body.term : typeof req.body?.word === 'string' ? req.body.word : '';
@@ -35,7 +37,7 @@ router.get('/audio', async (req: Request, res: Response) => {
   if (!filePath) return res.status(404).json({ success: false, message: '未获取到发音音频' });
   res.setHeader('Content-Type', 'audio/mpeg');
   res.setHeader('X-Audio-Source', 'youdao');
-  res.setHeader('Cache-Control', 'public, max-age=31536000');
+  res.setHeader('Cache-Control', 'private, max-age=31536000');
   return res.sendFile(filePath);
 });
 

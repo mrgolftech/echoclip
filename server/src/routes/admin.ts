@@ -4,8 +4,9 @@ import bcrypt from 'bcryptjs';
 import { config } from '../config';
 import { queryAll, queryOne, run, transaction } from '../db/connection';
 import { invalidateAuthCache, verifyBearerUser } from '../middleware/auth';
-import { getRateLimitConfig, resetRateLimitCounters, updateRateLimitConfig } from '../middleware/rateLimit';
+import { authLimiter, getRateLimitConfig, resetRateLimitCounters, updateRateLimitConfig } from '../middleware/rateLimit';
 import { getSiteConfig, recordAuditLog, updateSiteConfig } from '../services/audit';
+import { createResetCode, hashResetCode } from '../services/authTokens';
 import { getMediaSourceMode, MediaSourceMode, rebuildCachedSubtitleIndex, setMediaSourceMode } from '../services/videoCache';
 import { AuthRequest } from '../types';
 import { createActivationToken, findInviteRecord } from './activation';
@@ -24,10 +25,12 @@ router.use((req: AuthRequest, res: Response, next: NextFunction) => {
     }
     return res.status(403).json({ success: false, message: '需要管理员权限' });
   }
-  if (!config.admin.password) return res.status(403).json({ success: false, message: '需要管理员权限' });
-  const a = Buffer.from(String(req.body?.adminPassword || '')), b = Buffer.from(config.admin.password);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return res.status(403).json({ success: false, message: '管理员密码错误' });
-  next();
+  return authLimiter(req, res, () => {
+    if (!config.admin.password) return res.status(403).json({ success: false, message: '需要管理员权限' });
+    const a = Buffer.from(String(req.body?.adminPassword || '')), b = Buffer.from(config.admin.password);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return res.status(403).json({ success: false, message: '管理员密码错误' });
+    next();
+  });
 });
 
 router.get('/overview', (_req: Request, res: Response) => {
@@ -92,6 +95,31 @@ router.post('/users/:id/kick-devices', (req: AuthRequest, res: Response) => {
   invalidateAuthCache(uid);
   adminAudit(req, 'admin.user_kick_devices', target.phone, { userId: uid, devicesRemoved: removed });
   res.json({ success: true, devicesRemoved: removed, message: `已下线该用户的 ${removed} 台设备` });
+});
+
+router.post('/users/:id/reset-code', (req: AuthRequest, res: Response) => {
+  const uid = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(uid) || uid <= 0) return res.status(400).json({ success: false, message: '无效的用户 ID' });
+  const target = queryOne('SELECT id, phone FROM users WHERE id = ?', [uid]);
+  if (!target) return res.status(404).json({ success: false, message: '用户不存在' });
+  const rawTtl = Number.parseInt(String(req.body?.ttlMinutes ?? 30), 10);
+  const ttlMinutes = Number.isFinite(rawTtl) ? Math.min(1440, Math.max(5, rawTtl)) : 30;
+  const code = createResetCode();
+  const codeHash = hashResetCode(code);
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60_000).toISOString().replace('T', ' ').slice(0, 19);
+  transaction(() => {
+    run("UPDATE password_reset_codes SET voided_at = datetime('now') WHERE user_id = ? AND used_at IS NULL AND voided_at IS NULL", [uid]);
+    run(
+      'INSERT INTO password_reset_codes (user_id, code_hash, expires_at, created_by) VALUES (?, ?, ?, ?)',
+      [uid, codeHash, expiresAt, req.user?.id ?? null],
+    );
+  });
+  adminAudit(req, 'admin.user_reset_code_create', target.phone, { userId: uid, ttlMinutes, expiresAt });
+  res.json({
+    success: true,
+    data: { code, phone: target.phone, ttlMinutes, expiresAt },
+    message: `已生成一次性重置码（${ttlMinutes} 分钟内有效）`,
+  });
 });
 
 router.get('/invites', (req: Request, res: Response) => {

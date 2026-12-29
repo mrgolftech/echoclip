@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { queryOne, run } from '../db/connection';
+import { queryOne, run, transaction } from '../db/connection';
 import { authMiddleware, AuthRequest, invalidateAuthCache } from '../middleware/auth';
 import { authLimiter } from '../middleware/rateLimit';
 import { User } from '../types';
-import { publicUser, registerDevice, signToken } from '../services/authTokens';
+import { clearMediaAuthCookie, hashResetCode, maskPhone, publicUser, registerDevice, setMediaAuthCookie, signToken } from '../services/authTokens';
 import { getClientIp, getSiteConfig, recordAuditLog } from '../services/audit';
 import { findInviteRecord } from './activation';
 
@@ -30,7 +30,9 @@ router.post('/login', authLimiter, (req: Request, res: Response, next) => {
     registerDevice(user.id, deviceId, deviceName);
     run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [getClientIp(req), user.id]);
     recordAuditLog({ req, userId: user.id, phone: user.phone, action: 'auth.login', detail: { deviceName: deviceName || 'Unknown' } });
-    res.json({ success: true, data: { token: signToken(user, deviceId), user: publicUser(user) } });
+    const token = signToken(user, deviceId);
+    setMediaAuthCookie(req, res, token);
+    res.json({ success: true, data: { token, user: publicUser(user) } });
   }).catch(next);
 });
 
@@ -67,13 +69,22 @@ router.post('/register', authLimiter, (req: Request, res: Response, next) => {
     registerDevice(userId, deviceId, deviceName);
     run("UPDATE users SET last_active_at = datetime('now'), last_ip = ? WHERE id = ?", [clientIp, userId]);
     recordAuditLog({ req, userId, phone, action: 'auth.register', target: invite.token, detail: { deviceName: regDevice || 'Unknown' } });
-    res.json({ success: true, data: { token: signToken(user, deviceId), user: publicUser(user) } });
+    const token = signToken(user, deviceId);
+    setMediaAuthCookie(req, res, token);
+    res.json({ success: true, data: { token, user: publicUser(user) } });
   }).catch(next);
+});
+
+router.post('/logout', (req: Request, res: Response) => {
+  clearMediaAuthCookie(req, res);
+  res.json({ success: true, message: '已退出登录' });
 });
 
 router.get('/me', authMiddleware, (req: AuthRequest, res: Response) => {
   const user = queryOne('SELECT id, phone, name, nickname, email, avatar, role, created_at FROM users WHERE id = ?', [req.user!.id]);
   if (!user) return res.status(404).json({ success: false, message: '用户不存在' });
+  const h = req.headers.authorization;
+  if (h?.startsWith('Bearer ')) setMediaAuthCookie(req, res, h.slice(7));
   res.json({ success: true, data: publicUser(user) });
 });
 
@@ -93,26 +104,51 @@ router.post('/change-password', authMiddleware, (req: AuthRequest, res: Response
   }).catch(next);
 });
 
-router.post('/verify-link', (req: Request, res: Response) => {
-  const link = findInviteRecord(req.body?.code ?? req.body?.token);
-  if (!link) return res.status(404).json({ success: false, message: '注册码无效' });
-  if (!link.used_at || !link.phone) return res.status(409).json({ success: false, message: '该注册码尚未注册账号' });
-  res.json({ success: true, phone: link.phone });
+function findValidResetRecord(rawCode: unknown) {
+  const codeHash = hashResetCode(rawCode);
+  if (!codeHash) return undefined;
+  return queryOne(
+    "SELECT r.id, r.user_id, r.expires_at, u.phone FROM password_reset_codes r JOIN users u ON u.id = r.user_id WHERE r.code_hash = ? AND r.voided_at IS NULL AND r.used_at IS NULL AND r.expires_at > datetime('now')",
+    [codeHash],
+  );
+}
+
+router.post('/verify-reset-code', authLimiter, (req: Request, res: Response) => {
+  const rec = findValidResetRecord(req.body?.code);
+  if (!rec) return res.status(404).json({ success: false, message: '重置码无效、已使用或已过期' });
+  res.json({ success: true, valid: true, maskedPhone: maskPhone(rec.phone), expiresAt: rec.expires_at });
 });
 
-router.post('/reset-by-link', (req: Request, res: Response, next) => {
-  const { code, token, newPassword } = req.body || {};
-  const link = findInviteRecord(code ?? token);
-  if (!link) return res.status(404).json({ success: false, message: '注册码无效' });
-  if (!link.used_at || !link.user_id) return res.status(409).json({ success: false, message: '该注册码尚未注册账号' });
-  if (typeof newPassword !== 'string' || newPassword.length < 6) return res.status(400).json({ success: false, message: '新密码至少 6 位' });
-  void bcrypt.hash(newPassword, 10).then((hashed) => {
-    run('UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?', [hashed, link.user_id]);
-    run('DELETE FROM devices WHERE user_id = ?', [link.user_id]);
-    invalidateAuthCache(link.user_id);
-    recordAuditLog({ req, userId: link.user_id, phone: link.phone, action: 'auth.reset_password', target: link.token });
-    res.json({ success: true, phone: link.phone, message: '密码重置成功' });
-  }).catch(next);
+router.post('/reset-password', authLimiter, async (req: Request, res: Response, next) => {
+  try {
+    const { code, newPassword } = req.body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: '新密码至少 6 位' });
+    }
+    const codeHash = hashResetCode(code);
+    if (!codeHash) return res.status(400).json({ success: false, message: '请输入重置码' });
+    const hashed = await bcrypt.hash(newPassword, 10);
+    const clientIp = getClientIp(req);
+    const consumed = transaction(() => {
+      const rec = findValidResetRecord(code);
+      if (!rec) return null;
+      const info = run(
+        "UPDATE password_reset_codes SET used_at = datetime('now'), used_ip = ? WHERE id = ? AND used_at IS NULL AND voided_at IS NULL AND expires_at > datetime('now')",
+        [clientIp, rec.id],
+      );
+      if (info.changes !== 1) return null;
+      run('UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?', [hashed, rec.user_id]);
+      run('DELETE FROM devices WHERE user_id = ?', [rec.user_id]);
+      return rec;
+    });
+    if (!consumed) return res.status(404).json({ success: false, message: '重置码无效、已使用或已过期' });
+    invalidateAuthCache(consumed.user_id);
+    clearMediaAuthCookie(req, res);
+    recordAuditLog({ req, userId: consumed.user_id, phone: consumed.phone, action: 'auth.reset_password' });
+    res.json({ success: true, maskedPhone: maskPhone(consumed.phone), message: '密码重置成功，请使用新密码登录' });
+  } catch (err) {
+    next(err);
+  }
 });
 
 export default router;

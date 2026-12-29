@@ -12,6 +12,7 @@ import {
 } from '../services/vocabCatalog';
 
 const router = Router();
+router.use(authMiddleware);
 
 interface ReviewRow {
   item_id: string;
@@ -89,7 +90,7 @@ router.get('/hot-expressions', (req: Request, res: Response) => {
   res.json({ success: true, data: { total_catalog: cat.all.length, expressions: list } });
 });
 
-router.get('/decks', authMiddleware, (req: AuthRequest, res: Response) => {
+router.get('/decks', (req: AuthRequest, res: Response) => {
   const uid = req.user!.id;
   const cat = getVocabCatalog();
   const stateMap = getUserVocabStateMap(uid);
@@ -137,7 +138,7 @@ router.get('/decks', authMiddleware, (req: AuthRequest, res: Response) => {
   });
 });
 
-router.get('/decks/:deckId/words', authMiddleware, (req: AuthRequest, res: Response) => {
+router.get('/decks/:deckId/words', (req: AuthRequest, res: Response) => {
   const uid = req.user!.id;
   const deckId = String(req.params.deckId || 'recurring');
   const filter = String(req.query.filter || 'all');
@@ -169,7 +170,7 @@ function shuffleInPlace<T>(arr: T[]): T[] {
   return arr;
 }
 
-router.get('/decks/:deckId/session', authMiddleware, (req: AuthRequest, res: Response) => {
+router.get('/decks/:deckId/session', (req: AuthRequest, res: Response) => {
   const uid = req.user!.id;
   const deckId = String(req.params.deckId || 'recurring');
   const newLimit = Math.min(Math.max(Number(req.query.newLimit) || 15, 5), 40);
@@ -225,7 +226,7 @@ router.get('/decks/:deckId/session', authMiddleware, (req: AuthRequest, res: Res
   });
 });
 
-router.post('/review', authMiddleware, (req: AuthRequest, res: Response) => {
+router.post('/review', (req: AuthRequest, res: Response) => {
   const uid = req.user!.id;
   const rawWord = String(req.body?.word || '').trim();
   const action = String(req.body?.action || 'known'); // 'known' | 'fuzzy' | 'forgot' | 'mastered'

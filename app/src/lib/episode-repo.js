@@ -1,13 +1,4 @@
 import api from '../services/api'
-import {
-  addDemoNotebookItem,
-  createDemoNotebook,
-  getDemoFavorites,
-  getDemoNotebooks,
-  getDemoProgress,
-  setDemoFavorite,
-  setDemoProgress,
-} from './demo-storage.js'
 import { unwrap } from './media-utils.js'
 
 const unwrapList = (res) => { const d = unwrap(res); return Array.isArray(d) ? d : [] }
@@ -17,21 +8,10 @@ const mapNotebook = (n) => ({
   vocabCount: n.vocabCount ?? n.vocab_count ?? (Array.isArray(n.items) ? n.items.filter((i) => i.itemType === 'vocab').length : 0),
 })
 
-export function createEpisodeRepo(demoMode) {
+export function createEpisodeRepo() {
   return {
     async loadMeta(videoId) {
       const vid = String(videoId)
-      if (demoMode) {
-        const favs = getDemoFavorites()
-        return {
-          sentenceFavoriteIds: Object.fromEntries(favs.sentences.filter((i) => String(i.videoId) === vid).map((i) => [String(i.itemId), true])),
-          vocabFavoriteIds: Object.fromEntries(favs.vocabs.filter((i) => String(i.videoId) === vid).map((i) => [String(i.itemId), true])),
-          isVideoFavorite: favs.videos.some((id) => String(id) === vid),
-          videoFavoriteId: null,
-          isVideoStudied: getDemoProgress().includes(vid),
-          notes: {},
-        }
-      }
       const [fRes, pRes, nRes] = await Promise.allSettled([api.getFavorites(), api.getProgress(), api.getNotes(videoId)])
       const favs = fRes.status === 'fulfilled' ? unwrapList(fRes.value) : []
       const prog = pRes.status === 'fulfilled' ? unwrapList(pRes.value) : []
@@ -47,9 +27,7 @@ export function createEpisodeRepo(demoMode) {
       }
     },
     async toggleFavorite(videoId, itemType, itemId, curFavId) {
-      const next = !curFavId
-      if (demoMode) { setDemoFavorite(itemType, itemId, videoId, next); return next ? true : null }
-      if (next) {
+      if (!curFavId) {
         const created = unwrap(await api.addFavorite(videoId, itemType, itemId), null)
         return created?.id ?? true
       }
@@ -57,25 +35,22 @@ export function createEpisodeRepo(demoMode) {
       return null
     },
     async saveProgress(videoId, lastSentence, completed) {
-      if (demoMode) { if (completed !== undefined) setDemoProgress(videoId, Boolean(completed)); return }
       const payload = { video_id: videoId, item_type: 'video', item_id: String(videoId), last_sentence: lastSentence }
       if (completed !== undefined) payload.completed = Boolean(completed)
       await api.saveProgress(payload)
     },
     async getNotebooks() {
-      const raw = demoMode ? getDemoNotebooks() : unwrap(await api.getNotebooks())
+      const raw = unwrap(await api.getNotebooks())
       const list = Array.isArray(raw) ? raw : raw?.notebooks
       return Array.isArray(list) ? list.map(mapNotebook) : []
     },
     async createNotebook(name) {
-      const created = unwrap(demoMode ? createDemoNotebook(name) : await api.createNotebook(name), null)
+      const created = unwrap(await api.createNotebook(name), null)
       const nb = created?.notebook ?? created
       return nb?.id ? mapNotebook(nb) : null
     },
     async addNotebookItem(nbId, itemType, itemId, videoId) {
-      return demoMode
-        ? addDemoNotebookItem(nbId, itemType, itemId, videoId)
-        : api.addNotebookItem(nbId, itemType, itemId, videoId)
+      return api.addNotebookItem(nbId, itemType, itemId, videoId)
     },
     async saveNote(videoId, idx, content) { return api.saveNote(videoId, idx, content) },
     async deleteNote(videoId, idx) { return api.deleteNote(videoId, idx) },

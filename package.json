@@ -1,7 +1,7 @@
 {
   "name": "biubiu-english",
   "private": true,
-  "version": "1.0.4",
+  "version": "1.0.5",
   "license": "LicenseRef-NonCommercial-AllRightsReserved",
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "server:build": "npm --prefix server run build",
     "server:seed": "npm --prefix server run seed",
     "gen:code": "node scripts/gen-code.mjs",
-    "check": "npm run lint && npm run server:typecheck && npm run build"
+    "security:check": "node scripts/security-check.mjs",
+    "check": "npm run lint && npm run server:typecheck && npm run build && npm run security:check"
   }
 }

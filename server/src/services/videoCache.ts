@@ -26,7 +26,7 @@ function makePayload(obj: unknown): CachedPayload {
 export function sendCachedPayload(req: Request, res: Response, payload: CachedPayload) {
   res.setHeader('ETag', payload.etag);
   res.setHeader('Vary', 'Accept-Encoding');
-  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+  res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate');
   const inm = String(req.headers['if-none-match'] || '');
   if (inm && (inm === payload.etag || inm.includes(payload.etag))) return res.status(304).end();
   res.setHeader('Content-Type', 'application/json; charset=utf-8');

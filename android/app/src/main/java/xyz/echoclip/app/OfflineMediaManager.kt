@@ -4,6 +4,7 @@ package xyz.echoclip.app
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.webkit.CookieManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -251,6 +252,9 @@ class OfflineMediaManager(
                 readTimeout = 30000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "EchoClipAndroid/${BuildConfig.VERSION_NAME}")
+                if (task.videoUrl.startsWith(baseOrigin)) {
+                    CookieManager.getInstance().getCookie(task.videoUrl)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
+                }
                 if (existing > 0L) setRequestProperty("Range", "bytes=$existing-")
             }
             task.connection = conn
@@ -347,6 +351,9 @@ class OfflineMediaManager(
                 readTimeout = 10000
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", "EchoClipAndroid/${BuildConfig.VERSION_NAME}")
+                if (resolvedUrl.startsWith(baseOrigin)) {
+                    CookieManager.getInstance().getCookie(resolvedUrl)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
+                }
             }
             if (conn.responseCode != 200) return null
             val bytes = conn.inputStream.use { it.readBytes() }

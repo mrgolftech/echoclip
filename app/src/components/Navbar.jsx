@@ -24,7 +24,7 @@ export default function Navbar({ user, collapsed = false, onToggleCollapsed, onL
     else navigate('/search')
   }
   const active = (to) => (to === '/' ? pathname === '/' : pathname.startsWith(to))
-  const showLogout = pathname !== '/login' && pathname !== '/demo'
+  const showLogout = pathname !== '/login'
   const displayName = user?.nickname || user?.name || '个人设置'
 
   return <>

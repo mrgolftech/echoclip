@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
+import { authMiddleware } from '../middleware/auth';
 import { getCachedClipPayload, searchCachedClipsPayload, searchCachedTranscriptsPayload, sendCachedPayload } from '../services/videoCache';
 
 const router = Router();
+router.use(authMiddleware);
 
 router.get('/', (req: Request, res: Response) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';

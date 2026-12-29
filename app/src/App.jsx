@@ -11,7 +11,6 @@ import './App.css'
 
 const Login = lazy(() => import('./pages/Login'))
 const Activate = lazy(() => import('./pages/Activate'))
-const DemoExperience = lazy(() => import('./pages/DemoExperience'))
 const Home = lazy(() => import('./pages/Home'))
 const Episode = lazy(() => import('./pages/Episode'))
 const ClipsExplore = lazy(() => import('./pages/ClipsExplore'))
@@ -108,11 +107,12 @@ export default function App() {
   const [user, setUser] = useState(readStoredUser)
   const authenticated = Boolean(localStorage.getItem(AUTH_TOKEN_KEY))
   const activationRoute = pathname.startsWith('/activate/')
-  const publicRoute = pathname === '/login' || pathname === '/demo' || activationRoute
+  const publicRoute = pathname === '/login' || activationRoute
   const handleLogin = useCallback((p) => { clearApiCache(); setUser(p?.user || p || readStoredUser()) }, [])
   const handleLogout = useCallback(() => {
+    api.logout().catch(() => {})
     clearApiCache()
-    for (const k of [AUTH_TOKEN_KEY, AUTH_USER_KEY, 'auth_token', 'auth_user', 'demo_authenticated', 'demo_auth_expiry']) localStorage.removeItem(k)
+    for (const k of [AUTH_TOKEN_KEY, AUTH_USER_KEY, 'auth_token', 'auth_user']) localStorage.removeItem(k)
     setUser(null)
   }, [])
   const handleUserUpdate = useCallback((updates) => setUser((cur) => {
@@ -126,12 +126,15 @@ export default function App() {
     return () => window.removeEventListener('auth-expired', onExp)
   }, [])
   useEffect(() => {
+    if (!authenticated) return
+    api.getMe().catch(() => {})
+  }, [authenticated])
+  useEffect(() => {
     const id = requestAnimationFrame(() => requestAnimationFrame(notifyNativeAppReady))
     return () => cancelAnimationFrame(id)
   }, [])
 
   if (!authenticated && !publicRoute) return <Navigate to="/login" replace />
-  if (pathname === '/demo') return <Suspense fallback={Fallback}><DemoExperience /></Suspense>
   if (activationRoute) return <Suspense fallback={Fallback}><Activate token={pathname.slice('/activate/'.length)} onActivated={handleLogin} /></Suspense>
   if (pathname === '/login') return authenticated ? <Navigate to="/" replace /> : <Suspense fallback={Fallback}><Login onLogin={handleLogin} /></Suspense>
   if (appShellForPath(pathname) === 'episode') {

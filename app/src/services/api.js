@@ -4,6 +4,7 @@ import { isDeviceOffline } from '../lib/native.js'
 const GET_CACHE = new Map()
 const IN_FLIGHT = new Map()
 const DICT_CACHE = new Map()
+const DICT_AUDIO_CACHE = new Map()
 const CACHE_TTL = 30_000
 const STATIC_TTL = 300_000
 const OFFLINE_COOLDOWN_MS = 20_000
@@ -22,7 +23,12 @@ export function isSoftOffline() {
 }
 
 export function clearApiCache(prefix = '') {
-  if (!prefix) { GET_CACHE.clear(); return }
+  if (!prefix) {
+    GET_CACHE.clear()
+    for (const url of DICT_AUDIO_CACHE.values()) URL.revokeObjectURL(url)
+    DICT_AUDIO_CACHE.clear()
+    return
+  }
   for (const k of GET_CACHE.keys()) if (k.startsWith(prefix)) GET_CACHE.delete(k)
 }
 
@@ -136,12 +142,36 @@ const api = {
   },
   lookupWords: (words, detail = false) => request('/api/dict/words', json('POST', { words, detail })),
   getDictAudioUrl: (word, accent = 'us') => API_BASE + '/api/dict/audio?word=' + encodeURIComponent(word) + '&accent=' + encodeURIComponent(accent),
+  fetchDictAudioBlobUrl: async (word, accent = 'us') => {
+    const key = String(word || '').trim().toLowerCase() + '|' + (accent === 'uk' ? 'uk' : 'us')
+    const hit = DICT_AUDIO_CACHE.get(key)
+    if (hit) return hit
+    if (isSoftOffline()) throw Object.assign(new Error('当前处于离线状态'), { offline: true })
+    const res = await fetch(api.getDictAudioUrl(word, accent), { headers: authHeaders() })
+    if (res.status === 401) {
+      clearApiCache()
+      localStorage.removeItem(AUTH_TOKEN_KEY)
+      localStorage.removeItem(AUTH_USER_KEY)
+      window.dispatchEvent(new Event('auth-expired'))
+      throw new Error('登录状态已失效')
+    }
+    if (!res.ok) throw new Error('音频获取失败（' + res.status + '）')
+    const url = URL.createObjectURL(await res.blob())
+    if (DICT_AUDIO_CACHE.size >= 80) {
+      const oldest = DICT_AUDIO_CACHE.keys().next().value
+      URL.revokeObjectURL(DICT_AUDIO_CACHE.get(oldest))
+      DICT_AUDIO_CACHE.delete(oldest)
+    }
+    DICT_AUDIO_CACHE.set(key, url)
+    return url
+  },
   login: (phone, password, deviceId, deviceName) => request('/api/auth/login', json('POST', { phone, password, deviceId, deviceName }), { invalidate: '/api/user/' }),
   register: ({ code, phone, password, nickname, deviceId, deviceName }) => request('/api/auth/register', json('POST', { code, phone, password, nickname, deviceId, deviceName }), { invalidate: '/api/user/' }),
   getActivationInfo: (code) => request('/api/activate/' + encodeURIComponent(code)),
   activateAccount: (code, payload) => request('/api/activate/' + encodeURIComponent(code), json('POST', payload)),
-  verifyActivationLink: (code) => request('/api/auth/verify-link', json('POST', { code, token: code })),
-  resetPasswordByLink: (code, newPassword) => request('/api/auth/reset-by-link', json('POST', { code, token: code, newPassword })),
+  verifyResetCode: (code) => request('/api/auth/verify-reset-code', json('POST', { code })),
+  resetPasswordByCode: (code, newPassword) => request('/api/auth/reset-password', json('POST', { code, newPassword })),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
   getMe: () => request('/api/auth/me', {}, { cacheTtl: CACHE_TTL }),
   changePassword: (oldPassword, newPassword) => request('/api/auth/change-password', json('POST', { oldPassword, newPassword })),
   getProgress: () => request('/api/user/progress', {}, { cacheTtl: CACHE_TTL }),
@@ -171,6 +201,7 @@ const api = {
   getAdminUsers: (q = '') => request('/api/admin/users' + (q ? '?' + qs({ q }) : '')),
   setAdminUserStatus: (id, active) => request('/api/admin/users/' + id + '/status', json('PATCH', { active })),
   kickAdminUserDevices: (id) => request('/api/admin/users/' + id + '/kick-devices', json('POST', {})),
+  createAdminUserResetCode: (id, ttlMinutes = 30) => request('/api/admin/users/' + id + '/reset-code', json('POST', { ttlMinutes })),
   getAdminInvites: (params = {}) => request('/api/admin/invites?' + qs(params)),
   voidAdminInvite: (code) => request('/api/admin/void-link', json('POST', { code })),
   getAdminAuditLogs: (params = {}) => request('/api/admin/audit-logs?' + qs(params)),

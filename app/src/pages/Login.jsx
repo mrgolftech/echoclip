@@ -48,31 +48,20 @@ export default function Login({ onLogin }) {
     setModalLoading(true); setModalError('')
     try { await fn() } catch (err) { setModalError(err.message || fallbackMsg) } finally { setModalLoading(false) }
   }
-  const findAccount = () => {
-    const code = extractCode(recoveryCode)
-    if (!code) return setModalError('请输入注册码')
-    setAccountPhone('')
-    runModal(async () => {
-      const r = await api.getActivationInfo(code)
-      if (r?.success === false) throw new Error(r.message || '注册码无效')
-      if (!r?.phone) throw new Error('该注册码尚未注册账号')
-      setAccountPhone(r.phone)
-    }, '查询失败')
-  }
   const verifyResetCode = () => {
-    const code = extractCode(recoveryCode)
-    if (!code) return setModalError('请输入注册码')
+    const code = recoveryCode.trim().toUpperCase()
+    if (!code) return setModalError('请输入管理员发放的一次性重置码')
     runModal(async () => {
-      const r = await api.verifyActivationLink(code)
+      const r = await api.verifyResetCode(code)
       if (r?.success === false) throw new Error(r.message || '验证失败')
-      setResetToken(code); setAccountPhone(r?.phone || r?.data?.phone || '')
+      setResetToken(code); setAccountPhone(r?.maskedPhone || '')
     }, '验证失败')
   }
   const resetPassword = () => {
     if (newPassword.length < 6) return setModalError('新密码长度至少 6 位')
     if (newPassword !== confirmPassword) return setModalError('两次输入的密码不一致')
     runModal(async () => {
-      const r = await api.resetPasswordByLink(resetToken, newPassword)
+      const r = await api.resetPasswordByCode(resetToken, newPassword)
       if (r?.success === false) throw new Error(r.message || '重置失败')
       setResetComplete(true)
     }, '重置失败')
@@ -147,7 +136,7 @@ export default function Login({ onLogin }) {
               {isReg && <div className="login-field"><label htmlFor="login-confirm">确认密码</label><div className="login-input-wrap"><Icon name="lock" size={17} className="input-leading-icon" /><input id="login-confirm" type={showPassword ? 'text' : 'password'} value={registerConfirm} onChange={(e) => setRegisterConfirm(e.target.value)} placeholder="请再次输入密码" autoComplete="new-password" required /></div></div>}
               {error && <div className="login-error" role="alert">{error}</div>}
               <button type="submit" className="login-submit" disabled={loading}>{loading ? <span className="btn-spinner" /> : <Icon name="play" size={15} />}<span>{loading ? (isReg ? '正在注册...' : '正在登录...') : (isReg ? '验证注册码并登录' : '立即登录')}</span></button>
-              <div className="login-links"><button type="button" onClick={() => setModal('account')}>忘记账号</button><span aria-hidden="true">·</span><button type="button" onClick={() => setModal('password')}>忘记密码</button></div>
+              <div className="login-links"><button type="button" onClick={() => setModal('password')}>忘记密码（使用一次性重置码）</button></div>
             </form>
           </div>
           <p className="login-footnote">{BRAND.copyright}</p>
@@ -156,25 +145,23 @@ export default function Login({ onLogin }) {
 
       {modal && (
         <div className="login-modal-overlay" onClick={closeModal}>
-          <div className="login-modal" role="dialog" aria-modal="true" aria-label={modal === 'account' ? '忘记账号' : '忘记密码'} onClick={(e) => e.stopPropagation()}>
-            <header><h2>{modal === 'account' ? '忘记账号' : '忘记密码'}</h2><button type="button" className="modal-close-btn" aria-label="关闭" onClick={closeModal}><Icon name="x" size={18} /></button></header>
-            {modal === 'password' && resetComplete ? <p className="login-modal-success">密码重置成功！请关闭窗口后登录。</p> : <>
+          <div className="login-modal" role="dialog" aria-modal="true" aria-label="忘记密码" onClick={(e) => e.stopPropagation()}>
+            <header><h2>重置密码</h2><button type="button" className="modal-close-btn" aria-label="关闭" onClick={closeModal}><Icon name="x" size={18} /></button></header>
+            {resetComplete ? <p className="login-modal-success">密码重置成功！原登录设备已全部下线，请关闭窗口后使用新密码登录。</p> : <>
               {!resetToken && <>
-                <p className="login-modal-desc">{modal === 'account' ? '请输入您注册时使用的注册码，查询绑定手机号。' : '请输入您注册时使用的注册码以验证身份。'}</p>
-                <input type="text" value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())} placeholder="请输入注册码（如 ECHO-XXXX-XXXX）" />
-                <small>如之前使用激活链接注册，也可直接粘贴原链接。</small>
+                <p className="login-modal-desc">请联系管理员获取一次性短时重置码（注册码不可用于重置密码）。</p>
+                <input type="text" value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())} placeholder="请输入重置码（如 RST-XXXX-XXXX-XXXX）" autoComplete="off" />
+                <small>重置码仅限使用一次，过期或使用后立即失效。</small>
               </>}
-              {accountPhone && <p className="login-account-result">账号（手机号）：<strong>{accountPhone}</strong></p>}
-              {modal === 'password' && resetToken && <div className="login-reset-fields">
+              {accountPhone && <p className="login-account-result">对应账号：<strong>{accountPhone}</strong></p>}
+              {resetToken && <div className="login-reset-fields">
                 <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="新密码（至少 6 位）" />
                 <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="确认新密码" />
               </div>}
               {modalError && <p className="login-modal-error">{modalError}</p>}
-              {modal === 'account'
-                ? <button type="button" className="login-modal-primary" disabled={modalLoading} onClick={findAccount}>{modalLoading ? '查询中…' : '查询账号'}</button>
-                : resetToken
-                  ? <button type="button" className="login-modal-primary" disabled={modalLoading} onClick={resetPassword}>{modalLoading ? '重置中…' : '确认重置密码'}</button>
-                  : <button type="button" className="login-modal-primary" disabled={modalLoading} onClick={verifyResetCode}>{modalLoading ? '验证中…' : '下一步'}</button>}
+              {resetToken
+                ? <button type="button" className="login-modal-primary" disabled={modalLoading} onClick={resetPassword}>{modalLoading ? '重置中…' : '确认重置密码'}</button>
+                : <button type="button" className="login-modal-primary" disabled={modalLoading} onClick={verifyResetCode}>{modalLoading ? '验证中…' : '下一步'}</button>}
             </>}
           </div>
         </div>

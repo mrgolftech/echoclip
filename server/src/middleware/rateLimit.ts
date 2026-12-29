@@ -56,7 +56,10 @@ function buildApiLimiter(cfg: RateLimitSettings): RequestHandler {
       req.path.startsWith('/dict/audio') ||
       req.path.startsWith('/admin') ||
       req.path === '/auth/login' ||
-      req.path === '/auth/register',
+      req.path === '/auth/register' ||
+      req.path === '/auth/verify-reset-code' ||
+      req.path === '/auth/reset-password' ||
+      req.path.startsWith('/activate/'),
   });
 }
 
