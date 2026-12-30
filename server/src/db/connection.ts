@@ -77,28 +77,36 @@ const MIGRATIONS: [string, string, string][] = [
   ['activation_links', 'used_user_agent', 'TEXT'],
 ];
 
+const SCHEMA_VERSION = 2;
+
 export async function initDatabase(): Promise<DatabaseSync> {
   if (db) closeDatabase();
   fs.mkdirSync(path.dirname(config.database.path), { recursive: true });
   db = new DatabaseSync(config.database.path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 67108864;');
-  const integrity = queryOne('PRAGMA quick_check');
-  if (integrity?.quick_check !== 'ok') throw new Error(`Database integrity check failed: ${String(integrity?.quick_check || 'unknown')}`);
-  db.exec(SCHEMA_SQL);
-  const tableCols = new Map<string, Set<string>>();
-  for (const [table, col, def] of MIGRATIONS) {
-    let cols = tableCols.get(table);
-    if (!cols) {
-      cols = new Set(queryAll(`PRAGMA table_info(${table})`).map((c) => c.name));
-      tableCols.set(table, cols);
+  const uv = Number(queryOne('PRAGMA user_version')?.user_version || 0);
+  if (uv < SCHEMA_VERSION) {
+    db.exec(SCHEMA_SQL);
+    const tableCols = new Map<string, Set<string>>();
+    for (const [table, col, def] of MIGRATIONS) {
+      let cols = tableCols.get(table);
+      if (!cols) {
+        cols = new Set(queryAll(`PRAGMA table_info(${table})`).map((c) => c.name));
+        tableCols.set(table, cols);
+      }
+      if (!cols.has(col)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+        cols.add(col);
+      }
     }
-    if (!cols.has(col)) {
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
-      cols.add(col);
+    if (queryOne('SELECT 1 AS x FROM videos WHERE source_episode IS NULL LIMIT 1')) {
+      db.exec('UPDATE videos SET source_episode = episode WHERE source_episode IS NULL');
     }
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_source_episode ON videos(source_episode)');
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  } else {
+    queryOne('SELECT 1 FROM sqlite_master LIMIT 1');
   }
-  db.exec('UPDATE videos SET source_episode = episode WHERE source_episode IS NULL');
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_source_episode ON videos(source_episode)');
   notifyVideos();
   return db;
 }

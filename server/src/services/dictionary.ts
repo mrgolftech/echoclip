@@ -4,7 +4,7 @@ import path from 'path';
 import { config } from '../config';
 import { queryOne, run } from '../db/connection';
 import { fetchAggregatedWord, fetchYoudaoVoice, RawDictPayload } from './dictUpstream';
-import { getCachedVideoById, getCachedVocabOccurrences } from './videoCache';
+import { getCachedClipStats, getCachedVideoById, getCachedVocabOccurrences } from './videoCache';
 
 export interface DictLookupParams { term: string; videoId?: string | number; subtitleIndex?: number | null; detail?: boolean; }
 
@@ -36,13 +36,15 @@ function lookupLocalVocab(term: string, videoId?: string): Record<string, any> |
 
 function mapPayload(term: string, raw: RawDictPayload, ov: Record<string, any> | null) {
   const enDefs = Array.isArray(raw?.en_definitions) ? raw.en_definitions : [];
+  const word = raw?.word || ov?.word || term;
   return {
-    word: raw?.word || ov?.word || term, pos: ov?.pos || enDefs[0]?.part_of_speech || '',
+    word, pos: ov?.pos || enDefs[0]?.part_of_speech || '',
     phonetic_us: fmtPhonetic(raw?.phonetic?.us) || ov?.phonetic_us || '',
     phonetic_uk: fmtPhonetic(raw?.phonetic?.uk) || ov?.phonetic_uk || '',
     translation: raw?.zh_brief || ov?.translation || '', definition: enDefs[0]?.definition || ov?.definition || '',
     en_definitions: enDefs, example_en: ov?.example_en || '', example_zh: ov?.example_zh || '',
-    collocations: ov?.collocations || [], suggestions: Array.isArray(raw?.suggestions) ? raw.suggestions : [], did_you_mean: raw?.did_you_mean || '',
+    collocations: ov?.collocations || [], suggestions: Array.isArray(raw?.suggestions) ? raw.suggestions : [],
+    did_you_mean: raw?.did_you_mean || '', clip_count: getCachedClipStats(word).clipCount,
   };
 }
 
@@ -79,7 +81,7 @@ export async function lookupDictionary(params: DictLookupParams) {
       return { status: 200, data: mapPayload(term, agg, localVocab), cacheKey, source: 'builtin' };
     }
   } catch (err) { console.error('[Dict] Builtin lookup error:', err); }
-  if (localVocab) return { status: 200, data: localVocab, cacheKey, source: 'vocab' };
+  if (localVocab) return { status: 200, data: { ...localVocab, clip_count: getCachedClipStats(localVocab.word || term).clipCount }, cacheKey, source: 'vocab' };
   return { status: 404, error: '未找到该词条，请检查拼写或使用外部词典查询' };
 }
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
-import { enrichVocabItemsWithDict, escapeRegex, findVocabEntry, loadVideoLookupMaps, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { enrichVocabItemsWithDict, escapeRegex, playWordAudio, speakText, stripItemPrefix, unwrap } from '../lib/media-utils.js'
 import './NotebookDetail.css'
+
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
 
 const FALLBACK_MEANINGS = [
   '高兴的；愉快的', '困难的；艰难的', '重要的；重大的', '便宜的；划算的', '美丽的；漂亮的',
@@ -17,21 +18,10 @@ const FALLBACK_WORDS = [
   'gentle', 'curious', 'patient', 'cheap', 'manage', 'gather', 'remind', 'recall', 'spread', 'remain',
 ]
 
-function findCarrierSentence(video, word, examples) {
-  const w = (word || '').trim()
-  if (!w) return null
-  let re
-  try { re = new RegExp('\b' + escapeRegex(w) + '\b', 'i') } catch { return null }
-  const tMatch = (video?.transcript || []).find((s) => re.test(s.text || s.en || ''))
-  if (tMatch) return { en: tMatch.text || tMatch.en || '', cn: tMatch.cn || '', source: 'video' }
-  const eMatch = (examples || []).find((ex) => re.test(ex.en || ''))
-  return eMatch ? { en: eMatch.en || '', cn: eMatch.cn || '', source: 'example' } : null
-}
-
 function splitSentence(sentence, word) {
   if (!sentence || !word) return null
   try {
-    const m = new RegExp('\b' + escapeRegex(word) + '\b', 'i').exec(sentence)
+    const m = new RegExp('\\b' + escapeRegex(word) + '\\b', 'i').exec(sentence)
     if (m) return { before: sentence.slice(0, m.index), hit: m[0], after: sentence.slice(m.index + m[0].length) }
   } catch {}
   return null
@@ -106,30 +96,25 @@ export default function NotebookDetail() {
         if (rs.item_type === 'vocab' || rs.item_type === 'word') rsMap[rs.item_id] = rs
       }
 
-      const { vMap, tMap: tMaps, vcbMap: vcbMaps } = await loadVideoLookupMaps(filtered.map((i) => i.video_id))
-
       const enriched = filtered.map((i) => {
-        const v = vMap[i.video_id], itemId = stripItemPrefix(i.item_id)
         if (i.item_type === 'sentence') {
-          const sub = tMaps[i.video_id]?.[itemId] || {}
           return {
             id: i.id, itemType: 'sentence', sentenceId: i.item_id,
-            en: sub.text || '', cn: sub.cn || '',
-            start: typeof sub.start === 'number' ? sub.start : null,
-            end: typeof sub.end === 'number' ? sub.end : null,
-            subtitleIndex: sub._index ?? 0,
-            audioUrl: v?.audio_url || '', analysis: sub.analysis || null,
-            episode: v?.episode || 0, title: v?.title || '', videoId: i.video_id,
+            en: i.en || '', cn: i.cn || '',
+            start: typeof i.start === 'number' ? i.start : null,
+            end: typeof i.end === 'number' ? i.end : null,
+            subtitleIndex: i.sub_index ?? 0,
+            audioUrl: i.audio_url || '', analysis: i.analysis || null,
+            episode: i.episode || 0, title: i.title || '', videoId: i.video_id,
           }
         }
-        const vb = findVocabEntry(vcbMaps, i.video_id, i.item_id) || {}
-        const word = vb.word || itemId.replace(/^v:/, '') || ''
+        const word = i.word || stripItemPrefix(i.item_id).replace(/^v:/, '') || ''
         return {
           id: i.id, itemType: 'vocab', vocabId: i.item_id, word,
-          phonetic: vb.ipa_us || vb.ipa_uk || '', type: vb.type || '',
-          meaning: vb.meaning || i.definition || '', examples: vb.examples || [],
-          carrier: findCarrierSentence(v, word, vb.examples || []),
-          episode: v?.episode || 0, title: v?.title || '', videoId: i.video_id,
+          phonetic: i.phonetic || '', type: i.vocab_type || '',
+          meaning: i.meaning || i.definition || '', examples: i.examples || [],
+          carrier: i.carrier || null,
+          episode: i.episode || 0, title: i.title || '', videoId: i.video_id,
           reviewState: rsMap[i.item_id] || null,
         }
       }).filter((i) => (type === 'sentence' ? i.en : i.word))
@@ -256,7 +241,11 @@ export default function NotebookDetail() {
           )}
         </div>
       )}
-      <ContextClipsModal open={Boolean(previewClip)} singleClip={previewClip} onClose={() => setPreviewClip(null)} />
+      {previewClip && (
+        <Suspense fallback={null}>
+          <ContextClipsModal open singleClip={previewClip} onClose={() => setPreviewClip(null)} />
+        </Suspense>
+      )}
     </section>
   )
 }

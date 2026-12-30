@@ -5,66 +5,6 @@ export const unwrap = (res, fb = []) => res?.data ?? res ?? fb
 export const escapeRegex = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 export const stripItemPrefix = (id) => String(id || '').replace(/^\d+:?/, '')
 
-export async function loadVideoLookupMaps(videoIds) {
-  const uniqueIds = [...new Set((videoIds || []).filter(Boolean))]
-  const vMap = {}, tMap = {}, vcbMap = {}
-  if (!uniqueIds.length) return { vMap, tMap, vcbMap }
-  await Promise.allSettled(uniqueIds.map((vid) => api.getVideoById(vid).then((res) => {
-    const v = unwrap(res, null)
-    if (!v) return
-    const key = v.id ?? vid
-    vMap[vid] = v
-    vMap[key] = v
-    if (v.transcript) {
-      const tm = Object.fromEntries(v.transcript.map((s, idx) => [(s.id || '').startsWith('s:') ? s.id : 's:' + (s.id || ''), { ...s, _index: idx }]))
-      tMap[vid] = tm
-      tMap[key] = tm
-    }
-    if (v.vocab) {
-      const vm = {}
-      v.vocab.forEach((vb, idx) => {
-        const entry = { ...vb, _index: idx }
-        const rawId = String(vb.id || '').trim()
-        if (rawId) {
-          const prefixed = rawId.startsWith('v:') ? rawId : 'v:' + rawId
-          const bare = rawId.replace(/^v:/i, '')
-          vm[prefixed] = entry
-          vm[prefixed.toLowerCase()] = entry
-          vm[bare] = entry
-          vm[bare.toLowerCase()] = entry
-        }
-        const w = String(vb.word || '').trim().toLowerCase()
-        if (w) {
-          vm[w] = entry
-          vm['v:' + w] = entry
-          vm['v:' + w.replace(/\s+/g, '-')] = entry
-        }
-      })
-      vcbMap[vid] = vm
-      vcbMap[key] = vm
-    }
-  })))
-  return { vMap, tMap, vcbMap }
-}
-
-export function findVocabEntry(vcbMaps, videoId, rawItemId) {
-  const map = vcbMaps?.[videoId]
-  if (!map || !rawItemId) return null
-  const id = stripItemPrefix(rawItemId).trim()
-  if (!id) return null
-  const lower = id.toLowerCase()
-  const bare = lower.replace(/^v:/, '')
-  return (
-    map[id] ||
-    map[lower] ||
-    map['v:' + bare] ||
-    map['v:' + bare.replace(/\s+/g, '-')] ||
-    map[bare] ||
-    map[bare.replace(/-/g, ' ')] ||
-    null
-  )
-}
-
 export async function enrichVocabItemsWithDict(items) {
   if (!Array.isArray(items) || !items.length) return items
   const missingWords = [...new Set(items.filter((it) => it?.word && !it.meaning).map((it) => String(it.word).trim()).filter(Boolean))]

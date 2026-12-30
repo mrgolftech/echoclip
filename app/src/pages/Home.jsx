@@ -144,10 +144,9 @@ export default function Home() {
     if (showSkeleton) setLoading(true)
     try {
       const reqOpts = offlineSupported ? { timeoutMs: 3000 } : {}
-      const [videoRes, progRes, recentRes] = await Promise.all([
+      const [videoRes, progRes] = await Promise.all([
         api.getVideos(filters, reqOpts),
         api.getProgress().catch(() => null),
-        api.getRecentLearning().catch(() => null),
       ])
       setOfflineMode(false)
       const list = unwrap(videoRes)
@@ -168,9 +167,8 @@ export default function Home() {
       const nextProgress = { total: totalFromApi || videoList.length, learned: completedIds.size }
       setProgress(nextProgress)
 
-      const recentList = unwrap(recentRes)
-      const latest = Array.isArray(recentList) && recentList.length > 0 ? recentList[0] : null
-      const nextRecent = latest?.episode ? { episode: latest.episode, lastSentence: Number(latest.last_sentence || 0), title: latest.title || '' } : null
+      const latest = records.find((r) => r?.episode) || null
+      const nextRecent = latest ? { episode: latest.episode, lastSentence: Number(latest.last_sentence || 0), title: latest.title || '' } : null
       setRecentCourse(nextRecent)
       if (!filters.author && filters.category === '全部' && !filters.difficulty && filters.accent === '全部' && filters.gender === '全部' && filters.sort === 'desc') {
         lastHomeSnap = { videos: videoList, progress: nextProgress, learnedIds: [...completedIds], recentCourse: nextRecent }

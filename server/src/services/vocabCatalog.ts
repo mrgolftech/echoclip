@@ -1,5 +1,5 @@
-import { onVideosChanged, queryAll } from '../db/connection';
-import { TranscriptItem, VocabItem } from '../types';
+import { onVideosChanged } from '../db/connection';
+import { VocabItem } from '../types';
 
 export interface CatalogWord {
   key: string;
@@ -17,7 +17,18 @@ export interface CatalogWord {
   episodeCount: number;
   minLevel: number;
   maxLevel: number;
+  deckMask: number;
   dbVideoIds: number[];
+}
+
+export interface ParsedCorpusItem {
+  dbId: number;
+  episode: number;
+  videoId: string;
+  level: number;
+  blob: string;
+  subtitles: { sub_index: number; en_text: string; cn_text: string; en_lower: string }[];
+  vocab: VocabItem[];
 }
 
 export interface DeckDefinition {
@@ -27,6 +38,8 @@ export interface DeckDefinition {
   tag: string;
 }
 
+export const DECK_MASK = { recurring: 1, phrases: 2, level_12: 4, level_34: 8 } as const;
+
 export const DECK_DEFINITIONS: DeckDefinition[] = [
   { id: 'recurring', title: '高频复现核心词', subtitle: '跨 2 集以上反复出现的母语高频表达，性价比最高', tag: '推荐首选' },
   { id: 'phrases', title: '地道短语与动词词组', subtitle: '占全库 55% 的口语习语与搭配，告别中式逐词翻译', tag: '口语提分' },
@@ -35,7 +48,7 @@ export const DECK_DEFINITIONS: DeckDefinition[] = [
   { id: 'level_34', title: '深度思辨词库（Lv.3–4）', subtitle: '科技访谈、演讲与深度讨论高阶表达', tag: '高阶突破' },
 ];
 
-interface VocabCatalogState {
+export interface VocabCatalogState {
   all: CatalogWord[];
   byKey: Map<string, CatalogWord>;
   decks: Record<'recurring' | 'phrases' | 'level_12' | 'level_34', CatalogWord[]>;
@@ -43,11 +56,11 @@ interface VocabCatalogState {
 }
 
 let catalogCache: VocabCatalogState | null = null;
+let corpusProvider: (() => ParsedCorpusItem[]) | null = null;
 onVideosChanged(() => { catalogCache = null; });
 
-function parseArr<T>(raw?: string): T[] {
-  if (!raw) return [];
-  try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+export function registerCorpusProvider(fn: () => ParsedCorpusItem[]) {
+  corpusProvider = fn;
 }
 
 function normType(raw?: string, isPhrase?: boolean): string {
@@ -63,30 +76,20 @@ function normType(raw?: string, isPhrase?: boolean): string {
   return t.slice(0, 12);
 }
 
-function findSentenceMatch(tr: TranscriptItem[], wordLower: string): { sub: TranscriptItem; idx: number } | null {
-  for (let i = 0; i < tr.length; i++) {
-    const en = String(tr[i]?.text || '').toLowerCase();
-    if (en.includes(wordLower)) return { sub: tr[i], idx: i };
-  }
+function findSubMatch(item: ParsedCorpusItem, key: string) {
+  if (item.blob.indexOf(key) === -1) return null;
+  for (const s of item.subtitles) if (s.en_lower.indexOf(key) !== -1) return s;
   return null;
 }
 
 export function getVocabCatalog(): VocabCatalogState {
   if (catalogCache) return catalogCache;
-  const rows = queryAll(
-    'SELECT id, episode, original_id, level, vocab, transcript FROM videos ORDER BY episode DESC'
-  ) as { id: number; episode: number; original_id?: string; level?: string; vocab?: string; transcript?: string }[];
-
+  const corpus = corpusProvider ? corpusProvider() : [];
   const map = new Map<string, CatalogWord & { epSet: Set<number>; dbIdSet: Set<number> }>();
-  for (const row of rows) {
-    const vocabList = parseArr<VocabItem>(row.vocab);
-    if (!vocabList.length) continue;
-    const trList = parseArr<TranscriptItem>(row.transcript);
-    const lv = Number(row.level) || 2;
-    const extId = row.original_id || String(row.id);
-    const dbId = Number(row.id);
 
-    for (const item of vocabList) {
+  for (const row of corpus) {
+    if (!row.vocab.length) continue;
+    for (const item of row.vocab) {
       const raw = item as Record<string, any>;
       const word = String(raw?.word || '').trim();
       if (!word || word.length > 64) continue;
@@ -94,41 +97,52 @@ export function getVocabCatalog(): VocabCatalogState {
       const isPhrase = /\s+/.test(word);
       const meaning = String(raw.meaning || raw.definition || raw.translation || '').trim();
       const phonetic = String(raw.phonetic || raw.ipa_us || raw.ipa_uk || '').trim();
-      const hit = findSentenceMatch(trList, key);
-      const exEn = String(raw.example || raw.example_en || hit?.sub?.text || '').trim();
-      const exCn = String(raw.example_cn || raw.example_zh || hit?.sub?.cn || '').trim();
-      const subIdx = hit ? hit.idx : 0;
-
       const prev = map.get(key);
       if (!prev) {
+        const hit = findSubMatch(row, key);
         map.set(key, {
           key, word, isPhrase, type: normType(item.type, isPhrase),
-          meaning, phonetic, exampleEn: exEn, exampleCn: exCn,
-          episode: row.episode, videoId: extId, dbVideoId: dbId, subIndex: subIdx,
-          episodeCount: 1, minLevel: lv, maxLevel: lv,
-          dbVideoIds: [dbId], epSet: new Set([row.episode]), dbIdSet: new Set([dbId]),
+          meaning, phonetic,
+          exampleEn: String(raw.example || raw.example_en || hit?.en_text || '').trim(),
+          exampleCn: String(raw.example_cn || raw.example_zh || hit?.cn_text || '').trim(),
+          episode: row.episode, videoId: row.videoId, dbVideoId: row.dbId, subIndex: hit ? hit.sub_index : 0,
+          episodeCount: 1, minLevel: row.level, maxLevel: row.level, deckMask: 0,
+          dbVideoIds: [row.dbId], epSet: new Set([row.episode]), dbIdSet: new Set([row.dbId]),
         });
       } else {
         prev.epSet.add(row.episode);
-        prev.dbIdSet.add(dbId);
+        prev.dbIdSet.add(row.dbId);
         prev.episodeCount = prev.epSet.size;
-        if (lv < prev.minLevel) prev.minLevel = lv;
-        if (lv > prev.maxLevel) prev.maxLevel = lv;
+        if (row.level < prev.minLevel) prev.minLevel = row.level;
+        if (row.level > prev.maxLevel) prev.maxLevel = row.level;
         if (!prev.meaning && meaning) prev.meaning = meaning;
         if (!prev.phonetic && phonetic) prev.phonetic = phonetic;
-        if (!prev.exampleEn && exEn) { prev.exampleEn = exEn; prev.exampleCn = exCn; prev.episode = row.episode; prev.videoId = extId; prev.dbVideoId = dbId; prev.subIndex = subIdx; }
+        if (!prev.exampleEn) {
+          const hit = findSubMatch(row, key);
+          const exEn = String(raw.example || raw.example_en || hit?.en_text || '').trim();
+          if (exEn) {
+            prev.exampleEn = exEn;
+            prev.exampleCn = String(raw.example_cn || raw.example_zh || hit?.cn_text || '').trim();
+            prev.episode = row.episode; prev.videoId = row.videoId; prev.dbVideoId = row.dbId; prev.subIndex = hit ? hit.sub_index : 0;
+          }
+        }
       }
     }
   }
 
   const all: CatalogWord[] = [];
   const byKey = new Map<string, CatalogWord>();
+  const recurring: CatalogWord[] = [], phrases: CatalogWord[] = [], level_12: CatalogWord[] = [], level_34: CatalogWord[] = [];
   for (const item of map.values()) {
+    const mask = (item.episodeCount >= 2 ? DECK_MASK.recurring : 0)
+      | (item.isPhrase ? DECK_MASK.phrases : 0)
+      | (item.minLevel <= 2 ? DECK_MASK.level_12 : 0)
+      | (item.maxLevel >= 3 ? DECK_MASK.level_34 : 0);
     const clean: CatalogWord = {
       key: item.key, word: item.word, isPhrase: item.isPhrase, type: item.type,
       meaning: item.meaning, phonetic: item.phonetic, exampleEn: item.exampleEn, exampleCn: item.exampleCn,
       episode: item.episode, videoId: item.videoId, dbVideoId: item.dbVideoId, subIndex: item.subIndex,
-      episodeCount: item.episodeCount, minLevel: item.minLevel, maxLevel: item.maxLevel,
+      episodeCount: item.episodeCount, minLevel: item.minLevel, maxLevel: item.maxLevel, deckMask: mask,
       dbVideoIds: Array.from(item.dbIdSet),
     };
     all.push(clean);
@@ -136,12 +150,13 @@ export function getVocabCatalog(): VocabCatalogState {
   }
 
   all.sort((a, b) => b.episodeCount - a.episodeCount || b.episode - a.episode);
-  const recurring = all.filter((w) => w.episodeCount >= 2);
-  const phrases = all.filter((w) => w.isPhrase);
-  const level_12 = all.filter((w) => w.minLevel <= 2);
-  const level_34 = all.filter((w) => w.maxLevel >= 3);
+  for (const w of all) {
+    if (w.deckMask & DECK_MASK.recurring) recurring.push(w);
+    if (w.deckMask & DECK_MASK.phrases) phrases.push(w);
+    if (w.deckMask & DECK_MASK.level_12) level_12.push(w);
+    if (w.deckMask & DECK_MASK.level_34) level_34.push(w);
+  }
   const hotExpressions = all.filter((w) => w.episodeCount >= 2 && w.meaning).slice(0, 60);
-
   catalogCache = { all, byKey, decks: { recurring, phrases, level_12, level_34 }, hotExpressions };
   return catalogCache;
 }

@@ -2,10 +2,11 @@ import { Router, Request, Response } from 'express';
 import { queryAll, queryOne, run } from '../db/connection';
 import { authMiddleware } from '../middleware/auth';
 import { AuthRequest } from '../types';
-import { getCachedClipStats, getCachedVocabOccurrences, getDatabaseVideoId } from '../services/videoCache';
+import { getCachedClipStats, getCachedVocabOccurrences, getDatabaseVideoId, getHotExpressionsPayload, sendCachedPayload } from '../services/videoCache';
 import {
   CatalogWord,
   DECK_DEFINITIONS,
+  DECK_MASK,
   getDeckWords,
   getVocabCatalog,
   pickDistractorMeanings,
@@ -76,18 +77,7 @@ router.get('/occurrences', (req: Request, res: Response) => {
 
 router.get('/hot-expressions', (req: Request, res: Response) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 48, 6), 60);
-  const cat = getVocabCatalog();
-  const list = cat.hotExpressions.slice(0, limit).map((w) => {
-    const clipStats = getCachedClipStats(w.word);
-    return {
-      word: w.word, is_phrase: w.isPhrase, type: w.type, meaning: w.meaning,
-      episode_count: w.episodeCount,
-      clip_episode_count: clipStats.clipEpisodeCount,
-      clip_count: clipStats.clipCount,
-      episode: w.episode,
-    };
-  });
-  res.json({ success: true, data: { total_catalog: cat.all.length, expressions: list } });
+  sendCachedPayload(req, res, getHotExpressionsPayload(limit));
 });
 
 router.get('/decks', (req: AuthRequest, res: Response) => {
@@ -102,26 +92,46 @@ router.get('/decks', (req: AuthRequest, res: Response) => {
     [uid]
   ) as { cnt?: number } | undefined;
 
-  const decks = DECK_DEFINITIONS.map((def) => {
-    const words = getDeckWords(def.id, learnedSet);
-    let learned = 0, mastered = 0, due = 0;
-    for (const w of words) {
+  const stats: Record<string, { learned: number; mastered: number; due: number }> = {
+    recurring: { learned: 0, mastered: 0, due: 0 },
+    phrases: { learned: 0, mastered: 0, due: 0 },
+    level_12: { learned: 0, mastered: 0, due: 0 },
+    level_34: { learned: 0, mastered: 0, due: 0 },
+    learned: { learned: 0, mastered: 0, due: 0 },
+  };
+  let totalMastered = 0, totalLearned = 0;
+
+  for (const [key, st] of stateMap) {
+    const w = cat.byKey.get(key);
+    if (!w) continue;
+    const isMastered = Number(st.familiarity_level) >= 3 ? 1 : 0;
+    const isDue = isDueState(st, nowStr) ? 1 : 0;
+    totalLearned++;
+    totalMastered += isMastered;
+    if (w.deckMask & DECK_MASK.recurring) { stats.recurring.learned++; stats.recurring.mastered += isMastered; stats.recurring.due += isDue; }
+    if (w.deckMask & DECK_MASK.phrases) { stats.phrases.learned++; stats.phrases.mastered += isMastered; stats.phrases.due += isDue; }
+    if (w.deckMask & DECK_MASK.level_12) { stats.level_12.learned++; stats.level_12.mastered += isMastered; stats.level_12.due += isDue; }
+    if (w.deckMask & DECK_MASK.level_34) { stats.level_34.learned++; stats.level_34.mastered += isMastered; stats.level_34.due += isDue; }
+  }
+
+  let learnedTotal = 0;
+  if (learnedSet.size > 0) {
+    for (const w of cat.all) {
+      if (!w.dbVideoIds.some((id) => learnedSet.has(id))) continue;
+      learnedTotal++;
       const st = stateMap.get(w.key);
       if (!st) continue;
-      learned++;
-      if (Number(st.familiarity_level) >= 3) mastered++;
-      if (isDueState(st, nowStr)) due++;
+      stats.learned.learned++;
+      if (Number(st.familiarity_level) >= 3) stats.learned.mastered++;
+      if (isDueState(st, nowStr)) stats.learned.due++;
     }
-    return { ...def, total: words.length, learned, mastered, due };
-  });
-
-  let totalMastered = 0, totalLearned = 0;
-  for (const w of cat.all) {
-    const st = stateMap.get(w.key);
-    if (!st) continue;
-    totalLearned++;
-    if (Number(st.familiarity_level) >= 3) totalMastered++;
   }
+
+  const decks = DECK_DEFINITIONS.map((def) => ({
+    ...def,
+    total: def.id === 'learned' ? learnedTotal : cat.decks[def.id].length,
+    ...stats[def.id],
+  }));
 
   res.json({
     success: true,

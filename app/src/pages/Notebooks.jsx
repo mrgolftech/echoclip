@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
-import { enrichVocabItemsWithDict, findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import OfflineBanner from '../components/OfflineBanner.jsx'
+import { enrichVocabItemsWithDict, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline } from '../lib/native.js'
 import './Notebooks.css'
+
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
 
 export default function Notebooks() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -30,17 +32,13 @@ export default function Notebooks() {
     try {
       const raw = unwrap(await api.getNotebookItems(nbId))
       const items = Array.isArray(raw) ? raw : []
-      const { vMap, tMap: tMaps, vcbMap: vcbMaps } = await loadVideoLookupMaps(items.map((i) => i.video_id))
       const sentences = [], vocabs = []
       for (const i of items) {
-        const v = vMap[i.video_id], itemId = stripItemPrefix(i.item_id)
         if (i.item_type === 'sentence') {
-          const sub = tMaps[i.video_id]?.[itemId]
-          if (sub?.text) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: sub.text, cn: sub.cn || '', subIndex: sub._index, episode: v?.episode || 0, title: v?.title || '' })
+          if (i.en) sentences.push({ notebookItemId: i.id, sentenceId: i.item_id, videoId: i.video_id, en: i.en, cn: i.cn || '', subIndex: i.sub_index, episode: i.episode || 0, title: i.title || '' })
         } else if (i.item_type === 'vocab' || i.item_type === 'word') {
-          const vb = findVocabEntry(vcbMaps, i.video_id, i.item_id)
-          const word = vb?.word || itemId.replace(/^v:/, '')
-          if (word) vocabs.push({ notebookItemId: i.id, vocabId: i.item_id, videoId: i.video_id, word, meaning: vb?.meaning || '', phonetic: vb?.ipa_us || vb?.ipa_uk || '', vocabIndex: vb?._index, episode: v?.episode || 0, title: v?.title || '' })
+          const word = i.word || stripItemPrefix(i.item_id).replace(/^v:/, '')
+          if (word) vocabs.push({ notebookItemId: i.id, vocabId: i.item_id, videoId: i.video_id, word, meaning: i.meaning || '', phonetic: i.phonetic || '', vocabIndex: i.vocab_index, episode: i.episode || 0, title: i.title || '' })
         }
       }
       const enrichedVocabs = await enrichVocabItemsWithDict(vocabs)
@@ -176,12 +174,7 @@ export default function Notebooks() {
         </div>
       </header>
 
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，复习本需联网同步查看</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，复习本需联网同步查看" />}
 
       <div className="deck-section-head"><h2>复习本（{notebooks.length}）</h2></div>
 
@@ -285,7 +278,11 @@ export default function Notebooks() {
           </div>
         </div>
       )}
-      <ContextClipsModal open={previewState.open} term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
+      {previewState.open && (
+        <Suspense fallback={null}>
+          <ContextClipsModal open term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
+        </Suspense>
+      )}
     </section>
   )
 }

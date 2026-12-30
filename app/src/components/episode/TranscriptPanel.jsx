@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { Fragment, memo } from 'react'
 import { formatPlaybackTime } from '../../lib/episode-player.js'
 import { useClockValue } from '../../lib/playback-clock.js'
 import { Icon } from '../Icons.jsx'
@@ -6,18 +6,26 @@ import { PlayerIcon } from './EpisodeIcons.jsx'
 import { CueProgressBar } from './PlayerControls.jsx'
 
 function renderWordSpans(tokens, cueIndex, activeWordIdx, onLookup) {
-  return tokens.map((tok, i) => {
-    const active = i === activeWordIdx
-    return (
-      <span key={`${tok.text}-${i}`}>
-        <span
-          role="button" tabIndex={-1} aria-current={active ? 'true' : undefined}
-          className={`cue-word ${active ? 'cue-word-active' : ''} ${tok.hue ? `keyword-highlight keyword-highlight-${tok.hue}` : ''}`}
-          onClick={(e) => onLookup(tok.term, cueIndex, e)}
-        >{tok.text}</span>{i < tokens.length - 1 ? ' ' : ''}
-      </span>
-    )
-  })
+  const handleClick = (e) => {
+    const el = e.target?.closest?.('.cue-word')
+    if (el?.dataset?.term) onLookup(el.dataset.term, cueIndex, e)
+  }
+  return (
+    <span onClick={handleClick}>
+      {tokens.map((tok, i) => {
+        const active = i === activeWordIdx
+        return (
+          <Fragment key={i}>
+            <span
+              data-term={tok.term}
+              aria-current={active ? 'true' : undefined}
+              className={`cue-word${active ? ' cue-word-active' : ''}${tok.hue ? ` keyword-highlight keyword-highlight-${tok.hue}` : ''}`}
+            >{tok.text}</span>{i < tokens.length - 1 ? ' ' : ''}
+          </Fragment>
+        )
+      })}
+    </span>
+  )
 }
 
 export const StaticCueWords = memo(function StaticCueWords({ tokens, cueIndex, onLookup }) {
@@ -77,12 +85,12 @@ function MobileRowActions({ idx, cue, hasNote, isFav, isDictated, isRecActive, i
 
 const TranscriptRow = memo(function TranscriptRow({
   cue, idx, tokens, studyMode, isActive, clock, hasNote, isFav, isDictated,
-  isRecording, hasRecording, isPlayingRec, setItemRef,
+  isRecording, hasRecording, isPlayingRec, activeItemRef,
   onSelectCue, onLookup, onOpenNote, onToggleFav, onOpenNotebook, onDictate, onRecord, onPlayRec, onDeleteRec,
 }) {
   return (
     <div
-      ref={(n) => setItemRef(idx, n)} role="button" tabIndex={0}
+      ref={isActive ? activeItemRef : undefined} role="button" tabIndex={0}
       className={`transcript-item ${isActive ? 'active' : ''}`}
       onClick={() => onSelectCue(idx)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectCue(idx) } }}
@@ -117,11 +125,11 @@ const TranscriptRow = memo(function TranscriptRow({
 
 const IntensiveRow = memo(function IntensiveRow({
   cue, idx, tokens, isActive, clock, hasNote, isFav, isDictated,
-  isRecording, hasRecording, setItemRef,
+  isRecording, hasRecording, activeItemRef,
   onSelectCue, onLookup, onOpenNote, onToggleFav, onOpenNotebook, onDictate, onRecord,
 }) {
   return (
-    <article ref={(n) => setItemRef(idx, n)} className={`intensive-item ${isActive ? 'active' : ''}`} onClick={() => onSelectCue(idx)}>
+    <article ref={isActive ? activeItemRef : undefined} className={`intensive-item ${isActive ? 'active' : ''}`} onClick={() => onSelectCue(idx)}>
       <div className="subtitle-en-text">
         {isActive ? <ActiveCueWords tokens={tokens} cueIndex={idx} clock={clock} onLookup={onLookup} /> : <StaticCueWords tokens={tokens} cueIndex={idx} onLookup={onLookup} />}
       </div>
@@ -195,7 +203,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   studyMode, video, transcript, parsedCues, currentCueIndex, clock,
   selectedVocabIndex, vocabDetail, sentenceFavoriteIds, vocabFavoriteIds,
   notes, dictatedIndices, recordingIndex, recordedIndices, playingRecordingIndex,
-  setItemRef, onSelectCue, onLookup, onOpenNote, onToggleFav, onOpenSentenceNotebook,
+  activeItemRef, onSelectCue, onLookup, onOpenNote, onToggleFav, onOpenSentenceNotebook,
   onOpenVocabNotebook, onDictate, onRecord, onPlayRec, onDeleteRec,
   onSelectVocab, onToggleVocabFav, onPlayWord,
 }) {
@@ -219,7 +227,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
               isActive={idx === currentCueIndex} clock={clock} hasNote={Boolean(notes[idx])}
               isFav={Boolean(sentenceFavoriteIds[String(cue.id ?? idx)])} isDictated={dictatedIndices.has(idx)}
               isRecording={recordingIndex === idx} hasRecording={recordedIndices.has(idx)}
-              setItemRef={setItemRef} onSelectCue={onSelectCue} onLookup={onLookup}
+              activeItemRef={activeItemRef} onSelectCue={onSelectCue} onLookup={onLookup}
               onOpenNote={onOpenNote} onToggleFav={onToggleFav} onOpenNotebook={onOpenSentenceNotebook}
               onDictate={onDictate} onRecord={onRecord}
             />
@@ -242,7 +250,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             hasNote={Boolean(notes[idx])} isFav={Boolean(sentenceFavoriteIds[String(cue.id ?? idx)])}
             isDictated={dictatedIndices.has(idx)} isRecording={recordingIndex === idx}
             hasRecording={recordedIndices.has(idx)} isPlayingRec={playingRecordingIndex === idx}
-            setItemRef={setItemRef} onSelectCue={onSelectCue} onLookup={onLookup}
+            activeItemRef={activeItemRef} onSelectCue={onSelectCue} onLookup={onLookup}
             onOpenNote={onOpenNote} onToggleFav={onToggleFav} onOpenNotebook={onOpenSentenceNotebook}
             onDictate={onDictate} onRecord={onRecord} onPlayRec={onPlayRec} onDeleteRec={onDeleteRec}
           />

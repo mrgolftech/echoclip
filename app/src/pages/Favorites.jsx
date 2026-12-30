@@ -1,26 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons.jsx'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
+import OfflineBanner from '../components/OfflineBanner.jsx'
 import { BRAND } from '../config/brand.js'
-import { findVocabEntry, loadVideoLookupMaps, playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { playWordAudio, stripItemPrefix, unwrap } from '../lib/media-utils.js'
+import { isDeviceOffline } from '../lib/native.js'
 import './Favorites.css'
 
-function processData(favorites, vMap, tMap, vcbMap) {
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
+
+function processData(favorites) {
   const res = { videos: [], sentences: [], vocab: [] }
   if (!Array.isArray(favorites)) return res
   for (const item of favorites) {
-    const vid = item.video_id, v = vMap[vid]
     if (item.item_type === 'video') {
-      res.videos.push({ id: item.id, video_id: vid, episode: v?.episode, title: v?.title, cover: v?.cover, duration: v?.duration, author: v?.author, level: v?.level, category: v?.category, accent: v?.accent })
+      res.videos.push({ id: item.id, video_id: item.video_id, episode: item.episode, title: item.title, cover: item.cover, duration: item.duration, author: item.author, level: item.level, category: item.category, accent: item.accent })
     } else if (item.item_type === 'sentence') {
-      const sid = stripItemPrefix(item.item_id), tr = tMap[vid]?.[sid]
-      res.sentences.push({ id: item.id, itemId: item.item_id, video_id: vid, text: tr?.text || '', cn: tr?.cn || '', subIndex: tr?._index, episode: v?.episode, videoTitle: v?.title })
+      res.sentences.push({ id: item.id, itemId: item.item_id, video_id: item.video_id, text: item.en || '', cn: item.cn || '', subIndex: item.sub_index, episode: item.episode, videoTitle: item.title })
     } else if (item.item_type === 'vocab') {
-      const vcbId = stripItemPrefix(item.item_id), vb = findVocabEntry(vcbMap, vid, item.item_id)
-      res.vocab.push({ id: item.id, itemId: item.item_id, video_id: vid, word: vb?.word || vcbId.replace(/^v:/, ''), phonetic: vb?.ipa_us || vb?.ipa_uk || '', meaning: vb?.meaning || '', vocabIndex: vb?._index, episode: v?.episode, videoTitle: v?.title })
+      res.vocab.push({ id: item.id, itemId: item.item_id, video_id: item.video_id, word: item.word || stripItemPrefix(item.item_id).replace(/^v:/, ''), phonetic: item.phonetic || '', meaning: item.meaning || '', vocabIndex: item.vocab_index, episode: item.episode, videoTitle: item.title })
     }
   }
   return res
@@ -38,7 +37,6 @@ export default function Favorites() {
   }
   const [keyword, setKeyword] = useState('')
   const [raw, setRaw] = useState([])
-  const [videoMap, setVideoMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [offlineError, setOfflineError] = useState(false)
   const [notebooks, setNotebooks] = useState([])
@@ -52,23 +50,18 @@ export default function Favorites() {
 
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
-      try {
-        const favs = unwrap(await api.getFavorites())
-        const list = Array.isArray(favs) ? favs : favs?.favorites || []
-        if (cancelled) return
-        setOfflineError(false)
-        setRaw(list)
-        const maps = await loadVideoLookupMaps(list.map((f) => f.video_id))
-        if (!cancelled) setVideoMap({ v: maps.vMap, t: maps.tMap, vcb: maps.vcbMap })
-      } catch (err) {
-        if (!cancelled && (err?.offline || isDeviceOffline())) setOfflineError(true)
-      } finally { if (!cancelled) setLoading(false) }
-    })()
+    api.getFavorites().then((res) => {
+      if (cancelled) return
+      const favs = unwrap(res)
+      setOfflineError(false)
+      setRaw(Array.isArray(favs) ? favs : favs?.favorites || [])
+    }).catch((err) => {
+      if (!cancelled && (err?.offline || isDeviceOffline())) setOfflineError(true)
+    }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
 
-  const data = useMemo(() => processData(raw, videoMap.v || {}, videoMap.t || {}, videoMap.vcb || {}), [raw, videoMap])
+  const data = useMemo(() => processData(raw), [raw])
   const tabMeta = [
     { id: 'videos', label: '视频', icon: 'play', count: data.videos.length },
     { id: 'sentences', label: '句子', icon: 'messageSquare', count: data.sentences.length },
@@ -140,12 +133,7 @@ export default function Favorites() {
         </div>
       </header>
 
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，收藏列表需联网查看</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，收藏列表需联网查看" />}
 
       <div className="lib-toolbar"><div className="lib-segmented" role="tablist" aria-label="收藏分类">
         {tabMeta.map(({ id, label, icon, count }) => (
@@ -227,7 +215,11 @@ export default function Favorites() {
           </div>
         </div>
       )}
-      <ContextClipsModal open={previewState.open} term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
+      {previewState.open && (
+        <Suspense fallback={null}>
+          <ContextClipsModal open term={previewState.term} singleClip={previewState.singleClip} onClose={closePreview} />
+        </Suspense>
+      )}
     </section>
   )
 }

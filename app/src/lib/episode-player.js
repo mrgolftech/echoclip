@@ -12,7 +12,6 @@ export const SUBTITLE_MODE_MAP = [
   { id: 'dual', label: '双语' }, { id: 'en', label: '纯英' }, { id: 'cn', label: '纯中' }, { id: 'cloze', label: '填空' },
 ]
 export const SPEED_MENU_RATES = [0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.25, 1.5, 1.75, 2]
-export const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75]
 export const PLAYER_STORAGE_KEYS = {
   studyMode: 'studyMode', playbackRate: 'bbEnglish_playbackRate',
   lastVisitedVideo: 'lastVisitedVideo', lastSentencePrefix: 'lastSentence_',
@@ -83,7 +82,6 @@ export function findActiveCueIndex(transcript, t, hintIndex = -1) {
   return ans
 }
 
-export const nextPlaybackRate = (cur) => PLAYBACK_RATES[(PLAYBACK_RATES.indexOf(cur) + 1) % PLAYBACK_RATES.length]
 export const adjacentCueIndex = (cur, dir, count) => count <= 0 ? -1 : Math.min(Math.max(cur + dir, 0), count - 1)
 
 export function resolveLoopTarget({ currentTime, cue, singleLoop = false, abRange = null }) {
@@ -96,8 +94,6 @@ export function resolveLoopTarget({ currentTime, cue, singleLoop = false, abRang
 
 export const shouldPauseAtCueEnd = ({ previousTime, currentTime, cueEnd }) =>
   Number.isFinite(cueEnd) && previousTime < cueEnd && currentTime >= cueEnd
-
-export const clozeSentence = (s) => !s ? '' : s.split(/\s+/).map((tok, i) => i % 2 === 1 ? tok.replace(/[A-Za-zÀ-ž']+/g, '____') : tok).join(' ')
 
 export function formatPlaybackTime(sec) {
   const s = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0

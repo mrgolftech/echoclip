@@ -1,7 +1,3 @@
-import { useEffect, useState } from 'react'
-import api from '../services/api'
-import { unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline } from '../lib/native.js'
 import { Icon } from './Icons.jsx'
 import './DictCardModal.css'
 
@@ -13,35 +9,10 @@ function highlightTerm(sentence, term) {
   )
 }
 
-export function DictSelectionBar({ term, wordCount, loading, onCancel, onAnalyze }) {
-  if (!term) return null
-  return (
-    <div className="dc-selection-bar" role="region" aria-label="选词分析">
-      <div className="dc-selection-text"><span className="dc-selection-label">已选择：</span><strong className="dc-selection-term">{term}</strong></div>
-      <div className="dc-selection-actions">
-        <button type="button" className="dc-btn-cancel" onClick={onCancel} disabled={loading}>取消 <kbd>Esc</kbd></button>
-        <button type="button" className="dc-btn-analyze" onClick={onAnalyze} disabled={loading}>{loading ? '分析中…' : <>分析 {wordCount} 个单词 <kbd>Enter</kbd></>}</button>
-      </div>
-    </div>
-  )
-}
-
-export default function DictCardModal({ open, term, data, loading, error, preferOther = '', onClose, onPlayAudio, onAddNotebook, onOpenClips }) {
-  const word = data?.word || term
-  const [clipCount, setClipCount] = useState(null)
-
-  useEffect(() => {
-    if (!open || !onOpenClips || !word?.trim() || isDeviceOffline()) { setClipCount(null); return }
-    let active = true
-    api.searchClips(word.trim(), { preferOther, limit: 40 }).then((raw) => {
-      if (!active) return
-      const d = unwrap(raw, {})
-      setClipCount(Number(d.total_all || 0))
-    }).catch(() => { if (active) setClipCount(null) })
-    return () => { active = false }
-  }, [open, word, preferOther, onOpenClips])
-
+export default function DictCardModal({ open, term, data, loading, error, onClose, onPlayAudio, onAddNotebook, onOpenClips }) {
   if (!open) return null
+  const word = data?.word || term
+  const clipCount = Number.isFinite(data?.clip_count) ? Number(data.clip_count) : null
   const phoneticUs = data?.phonetic_us || data?.ipa_us || ''
   const phoneticUk = data?.phonetic_uk || data?.ipa_uk || ''
   const translation = data?.translation || data?.definition || data?.meaning || ''

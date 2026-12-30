@@ -12,7 +12,7 @@ export const SettingsModal = memo(function SettingsModal({
   onToggleVideoLoop, onToggleAutoNext, onToggleSingleLoop, onTogglePauseAtEnd,
   onToggleVideoHidden, onToggleVocabMeanings,
   subtitleFontSize, onChangeFontSize, themeMode,
-  onOpenDownload, offlineSupported, demoMode, offlineStatus,
+  onOpenDownload, offlineSupported, offlineStatus,
   onOfflineAction, onDeleteOffline, author, sourceUrl, onSelectAuthor,
 }) {
   if (!open) return null
@@ -48,7 +48,7 @@ export const SettingsModal = memo(function SettingsModal({
             <div className="setting-btn-row">{[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([id, lbl]) => <button key={id} type="button" className={themeMode === id ? 'active' : ''} onClick={() => applyTheme(id)}>{lbl}</button>)}</div>
           </div>
           <div className="setting-row"><span>下载字幕</span><button type="button" className="setting-download-btn" onClick={onOpenDownload}>下载</button></div>
-          {offlineSupported && !demoMode && (
+          {offlineSupported && (
             <div className="setting-row setting-row-description">
               <div>
                 <span>离线视频缓存</span>

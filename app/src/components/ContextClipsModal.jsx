@@ -82,8 +82,11 @@ export default function ContextClipsModal({
   const [showCn, setShowCn] = useState(true)
   const [showContext, setShowContext] = useState(false)
   const [fallbackOnline, setFallbackOnline] = useState(false)
-  const [clipProgress, setClipProgress] = useState(0)
+  const progressFillRef = useRef(null)
   const seekedClipRef = useRef('')
+  const setProgressWidth = useCallback((ratio) => {
+    if (progressFillRef.current) progressFillRef.current.style.width = `${Math.round(ratio * 100)}%`
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -104,8 +107,8 @@ export default function ContextClipsModal({
     }
     setError('')
     setFallbackOnline(false)
-    setClipProgress(0)
-  }, [open, term, isSingle, singleEp, singleSubIdx, location.pathname, location.search])
+    setProgressWidth(0)
+  }, [open, term, isSingle, singleEp, singleSubIdx, location.pathname, location.search, setProgressWidth])
 
   useEffect(() => {
     if (!open) return
@@ -120,7 +123,7 @@ export default function ContextClipsModal({
         setPayload({ clips: list, accents: [], total_all: list.length, match_mode: 'none' })
         setIndex(0)
         setFallbackOnline(false)
-        setClipProgress(0)
+        setProgressWidth(0)
         seekedClipRef.current = ''
       }).catch((err) => {
         if (!active) return
@@ -149,7 +152,7 @@ export default function ContextClipsModal({
         setIndex(0)
       }
       setFallbackOnline(false)
-      setClipProgress(0)
+      setProgressWidth(0)
       seekedClipRef.current = ''
     }).catch((err) => {
       if (!active) return
@@ -157,13 +160,17 @@ export default function ContextClipsModal({
       setError(err?.offline || isDeviceOffline() ? '当前处于离线模式，原声语境检索需联网使用' : (err?.message || '加载原声切片失败'))
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [open, term, isSingle, singleEp, singleSubIdx, accent, preferOther, initialClipId])
+  }, [open, term, isSingle, singleEp, singleSubIdx, accent, preferOther, initialClipId, setProgressWidth])
 
   const clips = useMemo(() => (Array.isArray(payload?.clips) ? payload.clips : []), [payload])
   const clip = clips[index] || null
   const clipStart = clip ? Math.max(0, Number(clip.start_sec || 0) - LEAD_SEC) : 0
   const clipEnd = clip ? Math.max(clipStart + 0.5, Number(clip.end_sec || 0) + TAIL_SEC) : 0
   const mediaSrc = useMemo(() => resolvePlayableUrl(clip, fallbackOnline), [clip, fallbackOnline])
+  const highlightedEn = useMemo(
+    () => (clip ? (isSingle ? clip.en_text : highlightPhrase(clip.en_text, term, payload?.match_mode)) : ''),
+    [clip, isSingle, term, payload?.match_mode],
+  )
 
   const seekAndPlay = useCallback((shouldPlay = true) => {
     const el = videoRef.current
@@ -172,14 +179,14 @@ export default function ContextClipsModal({
       el.playbackRate = slowMode ? 0.75 : 1
       el.currentTime = clipStart
     } catch {}
-    setClipProgress(0)
+    setProgressWidth(0)
     if (shouldPlay) {
       el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false))
     } else {
       el.pause()
       setIsPlaying(false)
     }
-  }, [clip, clipStart, slowMode])
+  }, [clip, clipStart, setProgressWidth, slowMode])
 
   useEffect(() => {
     const el = videoRef.current
@@ -191,13 +198,13 @@ export default function ContextClipsModal({
     if (!open || !clip) return
     seekedClipRef.current = ''
     setFallbackOnline(false)
-    setClipProgress(0)
+    setProgressWidth(0)
     const el = videoRef.current
     if (el && el.readyState >= 1 && el.currentSrc && mediaSrc && el.currentSrc.includes(mediaSrc.split('?')[0])) {
       seekedClipRef.current = clip.clip_id
       seekAndPlay(true)
     }
-  }, [open, clip, mediaSrc, seekAndPlay])
+  }, [open, clip, mediaSrc, seekAndPlay, setProgressWidth])
 
   const handleLoadedMetadata = useCallback(() => {
     if (!clip || seekedClipRef.current === clip.clip_id) return
@@ -210,7 +217,7 @@ export default function ContextClipsModal({
     if (!el || !clip) return
     const span = Math.max(clipEnd - clipStart, 0.2)
     const ratio = Math.min(1, Math.max(0, (el.currentTime - clipStart) / span))
-    setClipProgress(ratio)
+    setProgressWidth(ratio)
     if (el.currentTime >= clipEnd) {
       if (loopClip) {
         el.currentTime = clipStart
@@ -220,7 +227,7 @@ export default function ContextClipsModal({
         setIsPlaying(false)
       }
     }
-  }, [clip, clipStart, clipEnd, loopClip])
+  }, [clip, clipStart, clipEnd, loopClip, setProgressWidth])
 
   const togglePlay = useCallback(() => {
     const el = videoRef.current
@@ -326,11 +333,11 @@ export default function ContextClipsModal({
                   <span className="cc-ep-chip">EP {clip.episode} · {clip.accent}{clip.is_current_video ? ' · 当前集' : ''}</span>
                   <span className="cc-time-chip">{formatPlaybackTime(clip.start_sec)} – {formatPlaybackTime(clip.end_sec)}</span>
                 </div>
-                <div className="cc-progress-track"><div className="cc-progress-fill" style={{ width: `${Math.round(clipProgress * 100)}%` }} /></div>
+                <div className="cc-progress-track"><div ref={progressFillRef} className="cc-progress-fill" /></div>
               </div>
 
               <div className="cc-subtitle-box">
-                <p className="cc-en-text">{isSingle ? clip.en_text : highlightPhrase(clip.en_text, term, payload?.match_mode)}</p>
+                <p className="cc-en-text">{highlightedEn}</p>
                 {showCn && clip.cn_text && <p className="cc-cn-text">{clip.cn_text}</p>}
                 {showContext && (clip.prev_en || clip.next_en) && (
                   <div className="cc-ctx-lines">

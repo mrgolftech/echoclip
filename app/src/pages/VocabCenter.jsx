@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { playWordAudio, unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { isDeviceOffline } from '../lib/native.js'
 import { Icon } from '../components/Icons.jsx'
-import VocabSession from '../components/VocabSession.jsx'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
+import OfflineBanner from '../components/OfflineBanner.jsx'
 import './VocabCenter.css'
+
+const VocabSession = lazy(() => import('../components/VocabSession.jsx'))
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
 
 const DECK_KEY = 'echoclip_active_vocab_deck'
 const GOAL_KEY = 'echoclip_vocab_daily_goal'
@@ -158,21 +160,23 @@ export default function VocabCenter() {
   if (isSessionUrl && sessionState) {
     return (
       <section className="vc-page">
-        <VocabSession
-          key={sessionState.deckId + '-' + (sessionState.queue?.length || 0) + '-' + (sessionState.savedAt || 0)}
-          deckId={sessionState.deckId}
-          deckTitle={sessionState.deckTitle}
-          initialItems={sessionState.queue}
-          initialProgress={sessionState}
-          onProgressChange={persistSessionProgress}
-          onExit={exitSession}
-          onRestart={() => {
-            const target = decks.find((d) => d.id === sessionState.deckId) || recentDeck
-            writeSavedSession(null)
-            setSessionState(null)
-            if (target) startSession(target)
-          }}
-        />
+        <Suspense fallback={<div className="vc-loading">加载背词卡片中…</div>}>
+          <VocabSession
+            key={sessionState.deckId + '-' + (sessionState.queue?.length || 0) + '-' + (sessionState.savedAt || 0)}
+            deckId={sessionState.deckId}
+            deckTitle={sessionState.deckTitle}
+            initialItems={sessionState.queue}
+            initialProgress={sessionState}
+            onProgressChange={persistSessionProgress}
+            onExit={exitSession}
+            onRestart={() => {
+              const target = decks.find((d) => d.id === sessionState.deckId) || recentDeck
+              writeSavedSession(null)
+              setSessionState(null)
+              if (target) startSession(target)
+            }}
+          />
+        </Suspense>
       </section>
     )
   }
@@ -264,7 +268,11 @@ export default function VocabCenter() {
           )}
         </section>
 
-        <ContextClipsModal open={Boolean(clipsTerm)} term={clipsTerm} onClose={() => setClipsTerm('')} />
+        {clipsTerm && (
+          <Suspense fallback={null}>
+            <ContextClipsModal open term={clipsTerm} onClose={() => setClipsTerm('')} />
+          </Suspense>
+        )}
       </section>
     )
   }
@@ -277,12 +285,7 @@ export default function VocabCenter() {
         <Link to="/favorites" className="vc-subnav-link"><Icon name="heart" size={15} /><span>收藏语料</span></Link>
       </nav>
 
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，词书背词需联网同步进度</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，词书背词需联网同步进度" />}
 
       <header className="vc-overview">
         <div className="vc-overview-left">

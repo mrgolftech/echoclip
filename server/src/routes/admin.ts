@@ -33,17 +33,28 @@ router.use((req: AuthRequest, res: Response, next: NextFunction) => {
   });
 });
 
+function parseTargetUser(req: Request, res: Response) {
+  const uid = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(uid) || uid <= 0) { res.status(400).json({ success: false, message: '无效的用户 ID' }); return null; }
+  const target = queryOne('SELECT id, phone, role, is_active FROM users WHERE id = ?', [uid]);
+  if (!target) { res.status(404).json({ success: false, message: '用户不存在' }); return null; }
+  return { uid, target };
+}
+
 router.get('/overview', (_req: Request, res: Response) => {
-  const usersTotal = Number(queryOne('SELECT COUNT(*) as c FROM users')?.c || 0);
-  const usersActive24h = Number(queryOne("SELECT COUNT(*) as c FROM users WHERE last_active_at >= datetime('now', '-1 day')")?.c || 0);
-  const videosTotal = Number(queryOne('SELECT COUNT(*) as c FROM videos')?.c || 0);
-  const invitesUnused = Number(queryOne('SELECT COUNT(*) as c FROM activation_links WHERE used_at IS NULL AND voided_at IS NULL')?.c || 0);
-  const invitesUsed = Number(queryOne('SELECT COUNT(*) as c FROM activation_links WHERE used_at IS NOT NULL')?.c || 0);
-  const auditTotal = Number(queryOne('SELECT COUNT(*) as c FROM audit_logs')?.c || 0);
+  const agg = queryOne(`SELECT
+    (SELECT COUNT(*) FROM users) AS usersTotal,
+    (SELECT COUNT(*) FROM users WHERE last_active_at >= datetime('now', '-1 day')) AS usersActive24h,
+    (SELECT COUNT(*) FROM videos) AS videosTotal,
+    (SELECT COUNT(*) FROM activation_links WHERE used_at IS NULL AND voided_at IS NULL) AS invitesUnused,
+    (SELECT COUNT(*) FROM activation_links WHERE used_at IS NOT NULL) AS invitesUsed,
+    (SELECT COUNT(*) FROM audit_logs) AS auditTotal`);
   res.json({
     success: true,
     data: {
-      usersTotal, usersActive24h, videosTotal, invitesUnused, invitesUsed, auditTotal,
+      usersTotal: Number(agg?.usersTotal || 0), usersActive24h: Number(agg?.usersActive24h || 0),
+      videosTotal: Number(agg?.videosTotal || 0), invitesUnused: Number(agg?.invitesUnused || 0),
+      invitesUsed: Number(agg?.invitesUsed || 0), auditTotal: Number(agg?.auditTotal || 0),
       mediaSource: getMediaSourceMode(),
       rateLimit: getRateLimitConfig(),
       siteConfig: getSiteConfig(),
@@ -57,25 +68,31 @@ router.get('/users', (req: Request, res: Response) => {
   const params = q ? [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`] : [];
   const rows = queryAll(
     `SELECT u.id, u.phone, u.name, u.nickname, u.role, u.is_active, u.created_at, u.last_active_at, u.last_ip,
-      (SELECT COUNT(*) FROM devices d WHERE d.user_id = u.id) AS device_count,
-      (SELECT d.device_name FROM devices d WHERE d.user_id = u.id ORDER BY d.last_seen DESC, d.id DESC LIMIT 1) AS last_device,
-      (SELECT COUNT(*) FROM user_progress p WHERE p.user_id = u.id AND p.completed = 1) AS studied_videos,
-      (SELECT COUNT(*) FROM user_progress p WHERE p.user_id = u.id) AS started_videos,
-      (SELECT COUNT(*) FROM favorites f WHERE f.user_id = u.id) AS favorites_count,
-      (SELECT COUNT(*) FROM notebooks n WHERE n.user_id = u.id) AS notebooks_count,
-      (SELECT COUNT(*) FROM review_logs r WHERE r.user_id = u.id) AS review_count,
-      (SELECT COUNT(*) FROM notes nt WHERE nt.user_id = u.id) AS notes_count
-    FROM users u ${where} ORDER BY COALESCE(u.last_active_at, u.created_at) DESC, u.id DESC`,
+      COALESCE(dev.cnt, 0) AS device_count, dev.last_device,
+      COALESCE(prog.studied, 0) AS studied_videos, COALESCE(prog.started, 0) AS started_videos,
+      COALESCE(fav.cnt, 0) AS favorites_count, COALESCE(nb.cnt, 0) AS notebooks_count,
+      COALESCE(rl.cnt, 0) AS review_count, COALESCE(nt.cnt, 0) AS notes_count
+    FROM users u
+    LEFT JOIN (
+      SELECT user_id, COUNT(*) AS cnt,
+        (SELECT d2.device_name FROM devices d2 WHERE d2.user_id = d1.user_id ORDER BY d2.last_seen DESC, d2.id DESC LIMIT 1) AS last_device
+      FROM devices d1 GROUP BY user_id
+    ) dev ON dev.user_id = u.id
+    LEFT JOIN (SELECT user_id, SUM(CASE WHEN completed = 1 THEN 1 ELSE 0 END) AS studied, COUNT(*) AS started FROM user_progress GROUP BY user_id) prog ON prog.user_id = u.id
+    LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM favorites GROUP BY user_id) fav ON fav.user_id = u.id
+    LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM notebooks GROUP BY user_id) nb ON nb.user_id = u.id
+    LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM review_logs GROUP BY user_id) rl ON rl.user_id = u.id
+    LEFT JOIN (SELECT user_id, COUNT(*) AS cnt FROM notes GROUP BY user_id) nt ON nt.user_id = u.id
+    ${where} ORDER BY COALESCE(u.last_active_at, u.created_at) DESC, u.id DESC`,
     params,
   );
   res.json({ success: true, data: rows });
 });
 
 router.patch('/users/:id/status', (req: AuthRequest, res: Response) => {
-  const uid = Number.parseInt(req.params.id, 10);
-  if (!Number.isInteger(uid) || uid <= 0) return res.status(400).json({ success: false, message: '无效的用户 ID' });
-  const target = queryOne('SELECT id, phone, role, is_active FROM users WHERE id = ?', [uid]);
-  if (!target) return res.status(404).json({ success: false, message: '用户不存在' });
+  const found = parseTargetUser(req, res);
+  if (!found) return;
+  const { uid, target } = found;
   if (req.user && req.user.id === uid) return res.status(400).json({ success: false, message: '不能停用当前登录的管理员账号' });
   const active = req.body?.active === true;
   run(active ? 'UPDATE users SET is_active = 1 WHERE id = ?' : 'UPDATE users SET is_active = 0, token_version = token_version + 1 WHERE id = ?', [uid]);
@@ -86,10 +103,9 @@ router.patch('/users/:id/status', (req: AuthRequest, res: Response) => {
 });
 
 router.post('/users/:id/kick-devices', (req: AuthRequest, res: Response) => {
-  const uid = Number.parseInt(req.params.id, 10);
-  if (!Number.isInteger(uid) || uid <= 0) return res.status(400).json({ success: false, message: '无效的用户 ID' });
-  const target = queryOne('SELECT id, phone FROM users WHERE id = ?', [uid]);
-  if (!target) return res.status(404).json({ success: false, message: '用户不存在' });
+  const found = parseTargetUser(req, res);
+  if (!found) return;
+  const { uid, target } = found;
   const removed = run('DELETE FROM devices WHERE user_id = ?', [uid]).changes;
   run('UPDATE users SET token_version = token_version + 1 WHERE id = ?', [uid]);
   invalidateAuthCache(uid);
@@ -98,10 +114,9 @@ router.post('/users/:id/kick-devices', (req: AuthRequest, res: Response) => {
 });
 
 router.post('/users/:id/reset-code', (req: AuthRequest, res: Response) => {
-  const uid = Number.parseInt(req.params.id, 10);
-  if (!Number.isInteger(uid) || uid <= 0) return res.status(400).json({ success: false, message: '无效的用户 ID' });
-  const target = queryOne('SELECT id, phone FROM users WHERE id = ?', [uid]);
-  if (!target) return res.status(404).json({ success: false, message: '用户不存在' });
+  const found = parseTargetUser(req, res);
+  if (!found) return;
+  const { uid, target } = found;
   const rawTtl = Number.parseInt(String(req.body?.ttlMinutes ?? 30), 10);
   const ttlMinutes = Number.isFinite(rawTtl) ? Math.min(1440, Math.max(5, rawTtl)) : 30;
   const code = createResetCode();

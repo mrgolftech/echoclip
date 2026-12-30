@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import api from '../services/api'
 import { Icon } from '../components/Icons'
 import { unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { isDeviceOffline } from '../lib/native.js'
+import OfflineBanner from '../components/OfflineBanner.jsx'
 import './ReviewStats.css'
 
 function formatDayLabel(dateStr, index, totalDays) {
@@ -61,12 +62,7 @@ export default function ReviewStats() {
   return (
     <section className="rs-page">
       <Link to="/settings" className="rs-back"><Icon name="arrowLeft" size={16} /><span>返回设置</span></Link>
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，学习统计需联网同步查看</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，学习统计需联网同步查看" />}
       <header className="rs-header">
         <div><h1>学习统计</h1><p>汇总课程精听进度、词句收藏与间隔复习数据</p></div>
         <div className="rs-range-tabs" role="tablist" aria-label="统计周期">

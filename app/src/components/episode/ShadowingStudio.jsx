@@ -6,83 +6,92 @@ import './ShadowingStudio.css'
 
 const BAR_COUNT = 16
 const MAX_RECORD_SEC = 30
-const EMPTY_LEVELS = Array.from({ length: BAR_COUNT }, () => 0.14)
 
 function formatSec(sec) {
   const s = Number(sec)
-  if (!Number.isFinite(s) || s < 0) return '0.0s'
-  return `${s.toFixed(1)}s`
+  return Number.isFinite(s) && s >= 0 ? `${s.toFixed(1)}s` : '0.0s'
 }
 
 function formatTimer(ms) {
   const total = Math.max(0, ms / 1000)
-  const mm = Math.floor(total / 60)
-  const ss = Math.floor(total % 60)
-  const tenth = Math.floor((total * 10) % 10)
-  return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}.${tenth}`
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(Math.floor(total % 60)).padStart(2, '0')}.${Math.floor((total * 10) % 10)}`
 }
 
-function useLiveWave(stream, active) {
-  const [levels, setLevels] = useState(EMPTY_LEVELS)
-  useEffect(() => {
-    if (!active || !stream) { setLevels(EMPTY_LEVELS); return undefined }
-    const AudioCtx = window.AudioContext || window.webkitAudioContext
-    let ctx = null
-    let rafId = null
-    let fallbackTimer = null
-    let cancelled = false
+const LiveRecordingView = memo(function LiveRecordingView({ stream, startedAt, onStop }) {
+  const barsRef = useRef([])
+  const [elapsedMs, setElapsedMs] = useState(0)
 
+  useEffect(() => {
+    if (!startedAt) return undefined
+    const tick = () => setElapsedMs(Date.now() - startedAt)
+    tick()
+    const id = window.setInterval(tick, 100)
+    return () => window.clearInterval(id)
+  }, [startedAt])
+
+  useEffect(() => {
+    if (!stream) return undefined
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    let ctx = null, rafId = null, fallbackTimer = null, cancelled = false
+    const paint = (getLevel) => {
+      for (let i = 0; i < BAR_COUNT; i++) {
+        const el = barsRef.current[i]
+        if (el) el.style.height = `${Math.round(getLevel(i) * 32)}px`
+      }
+    }
     const startFallback = () => {
-      if (cancelled) return
       let tick = 0
       fallbackTimer = window.setInterval(() => {
         tick += 0.45
-        setLevels(Array.from({ length: BAR_COUNT }, (_, i) => (
-          0.22 + 0.55 * Math.abs(Math.sin(tick + i * 0.55))
-        )))
+        paint((i) => 0.22 + 0.55 * Math.abs(Math.sin(tick + i * 0.55)))
       }, 90)
     }
-
-    if (!AudioCtx) { startFallback(); return () => { cancelled = true; window.clearInterval(fallbackTimer) } }
-
-    try {
-      ctx = new AudioCtx()
-      const src = ctx.createMediaStreamSource(stream)
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 64
-      analyser.smoothingTimeConstant = 0.72
-      src.connect(analyser)
-      const data = new Uint8Array(analyser.frequencyBinCount)
-
-      const loop = () => {
-        if (cancelled) return
-        analyser.getByteFrequencyData(data)
+    if (!AudioCtx) { startFallback() } else {
+      try {
+        ctx = new AudioCtx()
+        const src = ctx.createMediaStreamSource(stream)
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 64
+        analyser.smoothingTimeConstant = 0.72
+        src.connect(analyser)
+        const data = new Uint8Array(analyser.frequencyBinCount)
         const step = Math.max(1, Math.floor(data.length / BAR_COUNT))
-        const next = []
-        for (let i = 0; i < BAR_COUNT; i++) {
-          let sum = 0
-          for (let j = 0; j < step; j++) sum += data[Math.min(i * step + j, data.length - 1)] || 0
-          const avg = sum / step / 255
-          next.push(Math.max(0.14, Math.min(1, avg * 1.45)))
+        const loop = () => {
+          if (cancelled) return
+          analyser.getByteFrequencyData(data)
+          paint((i) => {
+            let sum = 0
+            for (let j = 0; j < step; j++) sum += data[Math.min(i * step + j, data.length - 1)] || 0
+            return Math.max(0.14, Math.min(1, (sum / step / 255) * 1.45))
+          })
+          rafId = window.requestAnimationFrame(loop)
         }
-        setLevels(next)
-        rafId = window.requestAnimationFrame(loop)
-      }
-      if (ctx.state === 'suspended') ctx.resume?.().catch(() => {})
-      loop()
-    } catch {
-      startFallback()
+        if (ctx.state === 'suspended') ctx.resume?.().catch(() => {})
+        loop()
+      } catch { startFallback() }
     }
-
     return () => {
       cancelled = true
       if (rafId !== null) window.cancelAnimationFrame(rafId)
       if (fallbackTimer !== null) window.clearInterval(fallbackTimer)
       if (ctx) ctx.close?.().catch(() => {})
     }
-  }, [active, stream])
-  return levels
-}
+  }, [stream])
+
+  return (
+    <>
+      <div className="ss-wave" aria-hidden="true">
+        {Array.from({ length: BAR_COUNT }, (_, i) => (
+          <span key={i} ref={(el) => { barsRef.current[i] = el }} className="ss-wave-bar" style={{ height: '4px' }} />
+        ))}
+      </div>
+      <div className="ss-timer">{formatTimer(elapsedMs)}<small>上限 {MAX_RECORD_SEC}s</small></div>
+      <button type="button" className="ss-record-btn stop" onClick={onStop}>
+        <span className="ss-stop-square" />停止录音
+      </button>
+    </>
+  )
+})
 
 const ShadowingStudio = memo(function ShadowingStudio({
   cue, cueIndex, totalCues, tokens, clock, subtitleFontSize,
@@ -100,7 +109,6 @@ const ShadowingStudio = memo(function ShadowingStudio({
     try { return localStorage.getItem('echoclip_shadow_slow') === '1' } catch { return false }
   })
   const [revealCnOnce, setRevealCnOnce] = useState(false)
-  const [elapsedMs, setElapsedMs] = useState(0)
   const dotsRef = useRef(null)
 
   const activeRate = slowMode ? 0.75 : undefined
@@ -115,17 +123,7 @@ const ShadowingStudio = memo(function ShadowingStudio({
     return Number.isFinite(s) && Number.isFinite(e) && e > s ? e - s : 0
   }, [cue?.end, cue?.start])
 
-  const waveLevels = useLiveWave(recordingStream, isRecording)
-
   useEffect(() => { setRevealCnOnce(false) }, [cueIndex])
-
-  useEffect(() => {
-    if (!isRecording || !recordingStartedAt) { setElapsedMs(0); return undefined }
-    const tick = () => setElapsedMs(Date.now() - recordingStartedAt)
-    tick()
-    const id = window.setInterval(tick, 80)
-    return () => window.clearInterval(id)
-  }, [isRecording, recordingStartedAt])
 
   useEffect(() => {
     const activeBtn = dotsRef.current?.querySelector('.ss-dot-btn.active')
@@ -169,7 +167,7 @@ const ShadowingStudio = memo(function ShadowingStudio({
 
   const cnVisible = showCn || revealCnOnce
   const statusInfo = isRecording
-    ? { cls: 'recording', text: `正在录音 ${formatTimer(elapsedMs)}` }
+    ? { cls: 'recording', text: '正在录音 · 仅存本机' }
     : comparePhase === 'original'
       ? { cls: 'comparing', text: '对比播放 1/2 · 正在播原声' }
       : comparePhase === 'gap'
@@ -228,17 +226,7 @@ const ShadowingStudio = memo(function ShadowingStudio({
 
         <div className="ss-stage">
           {isRecording && (
-            <>
-              <div className="ss-wave" aria-hidden="true">
-                {waveLevels.map((lv, i) => (
-                  <span key={i} className="ss-wave-bar" style={{ height: `${Math.round(lv * 32)}px` }} />
-                ))}
-              </div>
-              <div className="ss-timer">{formatTimer(elapsedMs)}<small>上限 {MAX_RECORD_SEC}s</small></div>
-              <button type="button" className="ss-record-btn stop" onClick={() => onToggleRecord(cueIndex)}>
-                <span className="ss-stop-square" />停止录音
-              </button>
-            </>
+            <LiveRecordingView stream={recordingStream} startedAt={recordingStartedAt} onStop={() => onToggleRecord(cueIndex)} />
           )}
 
           {!isRecording && !hasRecording && (

@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { escapeRegex, unwrap } from '../lib/media-utils.js'
 import { formatPlaybackTime } from '../lib/episode-player.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { isDeviceOffline } from '../lib/native.js'
 import { Icon } from '../components/Icons.jsx'
+import OfflineBanner from '../components/OfflineBanner.jsx'
 import { readClipsResume } from '../lib/navigation.js'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
 import './Search.css'
+
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
 
 function highlightText(text, term) {
   const content = String(text || ''), q = String(term || '').trim()
@@ -65,12 +67,7 @@ export default function Search() {
         {query && <button type="button" className="search-clear" aria-label="清空" onClick={clearSearch}>×</button>}
         <button className="search-btn" type="submit">搜索</button>
       </form>
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，全库字幕搜索需联网使用</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，全库字幕搜索需联网使用" />}
       {activeQuery && (
         <div className="results-toolbar">
           <p className="results-count">{loading ? '搜索中…' : '找到 ' + result.total + ' 条字幕 · ' + result.videoCount + ' 个视频'}</p>
@@ -110,12 +107,16 @@ export default function Search() {
         })}</div>
       )}
       {!loading && activeQuery && result.items.length === 0 && <div className="empty-state"><h2>没有找到相关结果</h2><p>换一个英文单词或短语试试。</p></div>}
-      <ContextClipsModal
-        open={clipsState.open}
-        term={clipsState.term}
-        initialClipId={clipsState.initialClipId}
-        onClose={() => setClipsState((s) => ({ ...s, open: false }))}
-      />
+      {clipsState.open && (
+        <Suspense fallback={null}>
+          <ContextClipsModal
+            open
+            term={clipsState.term}
+            initialClipId={clipsState.initialClipId}
+            onClose={() => setClipsState((s) => ({ ...s, open: false }))}
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

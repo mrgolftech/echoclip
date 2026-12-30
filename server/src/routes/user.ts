@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { queryAll, queryOne, run } from '../db/connection';
 import { authMiddleware, AuthRequest, invalidateAuthCache } from '../middleware/auth';
 import { resolveVideoDatabaseId } from '../db/videos';
-import { getTotalVideoCount } from '../services/videoCache';
+import { enrichUserItem, getTotalVideoCount, getVideoSummaryByDbId } from '../services/videoCache';
 
 const router = Router();
 router.use(authMiddleware);
@@ -13,13 +13,18 @@ const fmtLocal = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pa
 
 // ============ Progress ============
 router.get('/progress', (req: AuthRequest, res: Response) => {
-  const data = queryAll(
-    `SELECT up.id, up.item_type, up.item_id, up.last_sentence, up.completed, up.updated_at,
-            COALESCE(v.original_id, CAST(v.id AS TEXT)) AS video_id, v.episode, v.title
-     FROM user_progress up LEFT JOIN videos v ON v.id = up.video_id
-     WHERE up.user_id = ? ORDER BY up.updated_at DESC`,
+  const rows = queryAll(
+    'SELECT id, video_id AS db_video_id, item_type, item_id, last_sentence, completed, updated_at FROM user_progress WHERE user_id = ? ORDER BY updated_at DESC',
     [req.user!.id]
   );
+  const data = rows.map((r) => {
+    const v = getVideoSummaryByDbId(Number(r.db_video_id));
+    return {
+      id: r.id, item_type: r.item_type, item_id: r.item_id, last_sentence: r.last_sentence,
+      completed: r.completed, updated_at: r.updated_at,
+      video_id: v?.id ?? String(r.db_video_id), episode: v?.episode ?? null, title: v?.title ?? null,
+    };
+  });
   res.json({ success: true, data, total_videos: getTotalVideoCount() });
 });
 
@@ -53,25 +58,30 @@ router.delete('/progress/:id', (req: AuthRequest, res: Response) => {
 });
 
 router.get('/recent-learning', (req: AuthRequest, res: Response) => {
-  const data = queryAll(
-    `SELECT up.id, up.item_type, up.item_id, up.last_sentence, up.completed, up.updated_at,
-            COALESCE(v.original_id, CAST(v.id AS TEXT)) AS video_id, v.title, v.cover_url AS cover, v.duration, v.episode
-     FROM user_progress up JOIN videos v ON v.id = up.video_id
-     WHERE up.user_id = ? ORDER BY up.updated_at DESC LIMIT 20`,
+  const rows = queryAll(
+    'SELECT id, video_id AS db_video_id, item_type, item_id, last_sentence, completed, updated_at FROM user_progress WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20',
     [req.user!.id]
   );
+  const data = rows.map((r) => {
+    const v = getVideoSummaryByDbId(Number(r.db_video_id));
+    return v ? { ...r, video_id: v.id, title: v.title, cover: v.cover, duration: v.duration, episode: v.episode } : null;
+  }).filter(Boolean);
   res.json({ success: true, data });
 });
 
 // ============ Favorites ============
 router.get('/favorites', (req: AuthRequest, res: Response) => {
-  const data = queryAll(
-    `SELECT f.id, f.item_type, f.item_id, f.created_at, COALESCE(v.original_id, CAST(v.id AS TEXT)) AS video_id,
-            v.title, v.cover_url AS cover, v.episode, v.duration
-     FROM favorites f LEFT JOIN videos v ON v.id = f.video_id
-     WHERE f.user_id = ? ORDER BY f.created_at DESC`,
+  const rows = queryAll(
+    'SELECT id, video_id AS db_video_id, item_type, item_id, created_at FROM favorites WHERE user_id = ? ORDER BY created_at DESC',
     [req.user!.id]
   );
+  const data = rows.map((r) => {
+    const extra = enrichUserItem(Number(r.db_video_id) || null, r.item_type, r.item_id);
+    return {
+      id: r.id, item_type: r.item_type, item_id: r.item_id, created_at: r.created_at,
+      ...(extra || { video_id: r.db_video_id ? String(r.db_video_id) : null }),
+    };
+  });
   res.json({ success: true, data });
 });
 
@@ -142,13 +152,17 @@ router.delete('/notebooks/:id', (req: AuthRequest, res: Response) => {
 
 router.get('/notebooks/:id/items', (req: AuthRequest, res: Response) => {
   if (!ownNb(req.params.id, req.user!.id)) return res.status(404).json({ success: false, message: '笔记本不存在' });
-  const data = queryAll(
-    `SELECT ni.id, ni.notebook_id, ni.item_type, ni.item_id, ni.created_at,
-            COALESCE(v.original_id, CAST(v.id AS TEXT)) AS video_id, v.title, v.episode, v.cover_url AS cover
-     FROM notebook_items ni LEFT JOIN videos v ON v.id = ni.video_id
-     WHERE ni.notebook_id = ? ORDER BY ni.created_at DESC`,
+  const rows = queryAll(
+    'SELECT id, notebook_id, item_type, item_id, video_id AS db_video_id, created_at FROM notebook_items WHERE notebook_id = ? ORDER BY created_at DESC',
     [req.params.id]
   );
+  const data = rows.map((r) => {
+    const extra = enrichUserItem(Number(r.db_video_id) || null, r.item_type, r.item_id);
+    return {
+      id: r.id, notebook_id: r.notebook_id, item_type: r.item_type, item_id: r.item_id, created_at: r.created_at,
+      ...(extra || { video_id: r.db_video_id ? String(r.db_video_id) : null }),
+    };
+  });
   res.json({ success: true, data });
 });
 

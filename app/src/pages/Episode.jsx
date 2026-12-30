@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { isSoftOffline } from '../services/api'
 import {
@@ -35,8 +35,8 @@ import { Icon } from '../components/Icons.jsx'
 import { PlayerIcon } from '../components/episode/EpisodeIcons.jsx'
 import { CueProgressBar, PlayerProgressBar, PlayerToolbar } from '../components/episode/PlayerControls.jsx'
 import { ActiveCueWords, ClozeCue, RecordingControls, TranscriptPanel } from '../components/episode/TranscriptPanel.jsx'
-import DictationStudio from '../components/episode/DictationStudio.jsx'
-import ShadowingStudio from '../components/episode/ShadowingStudio.jsx'
+const DictationStudio = lazy(() => import('../components/episode/DictationStudio.jsx'))
+const ShadowingStudio = lazy(() => import('../components/episode/ShadowingStudio.jsx'))
 import EpisodeOverlays from '../components/episode/EpisodeModals.jsx'
 import './Episode.css'
 
@@ -106,11 +106,11 @@ function parseCues(transcript, vocab = []) {
   })
 }
 
-export default function Episode({ demoMode = false, demoEpisode = 147 }) {
+export default function Episode() {
   const { episode } = useParams()
   const [searchParams] = useSearchParams()
   const location = useLocation()
-  const resolvedEpisode = demoMode ? demoEpisode : episode
+  const resolvedEpisode = episode
   const navigate = useNavigate()
   const originState = useMemo(() => (
     location.state?.fromPath
@@ -126,7 +126,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     }
     navigate('/')
   }, [navigate, originState])
-  const repo = useMemo(() => createEpisodeRepo(demoMode), [demoMode])
+  const repo = useMemo(() => createEpisodeRepo(), [])
   const clock = useMemo(() => createPlaybackClock(0), [])
 
   const [video, setVideo] = useState(null)
@@ -187,7 +187,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   const pendingLocalSwitchRef = useRef(null)
 
   const mediaRef = useRef(null), hideControlsTimerRef = useRef(null), manualHideAtRef = useRef(0)
-  const wordAudioRef = useRef(null), playerContainerRef = useRef(null), transcriptItemRefs = useRef(new Map())
+  const wordAudioRef = useRef(null), playerContainerRef = useRef(null), activeItemRef = useRef(null)
   const previousTimeRef = useRef(0), pendingRestoreRef = useRef(null), abRangeRef = useRef(null), tempSliceRef = useRef(null)
   const lastSubtitleModeRef = useRef(MOBILE_PRIMARY_MODES.some((m) => m.id === studyMode) ? studyMode : 'dual')
   const isPlayingRef = useRef(false), currentCueIndexRef = useRef(0)
@@ -236,15 +236,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     return () => window.removeEventListener('resize', update)
   }, [video])
 
-  const setTranscriptItemRef = useCallback((i, node) => {
-    if (node) transcriptItemRefs.current.set(i, node)
-    else transcriptItemRefs.current.delete(i)
-  }, [])
-
   useEffect(() => {
     if (!showTranscript || studyMode === 'dictation' || studyMode === 'vocab') return undefined
     const frame = window.requestAnimationFrame(() => {
-      const item = transcriptItemRefs.current.get(currentCueIndex)
+      const item = activeItemRef.current
       if (!item) return
       const isMobile = window.matchMedia?.('(max-width: 767px)').matches
       item.scrollIntoView?.({ behavior: isMobile ? 'auto' : 'smooth', block: 'center', inline: 'nearest' })
@@ -283,7 +278,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setSentenceFavoriteIds({}); setIsVideoFavorite(false); setVideoFavoriteId(null); setIsVideoStudied(false)
     setIsInNotebook(false); setNbModal((m) => ({ ...m, open: false, target: null, message: null, name: '' }))
     setRecordingIndex(null); setRecordingStartedAt(0); setRecordingStream(null); setRecordingError(''); setComparePhase('idle'); previousTimeRef.current = 0
-    const offlineData = offlineSupported && !demoMode ? getOfflineEpisodeData(resolvedEpisode) : null
+    const offlineData = offlineSupported ? getOfflineEpisodeData(resolvedEpisode) : null
     const offlineNow = isSoftOffline()
     if (offlineData) {
       setVideo(offlineData)
@@ -310,7 +305,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       .then((r) => {
         if (!active || !r?.success || !r.data) return
         setVideo(r.data)
-        if (offlineSupported && !demoMode && r.data.episode) {
+        if (offlineSupported && r.data.episode) {
           const st = getOfflineEpisodeStatus(r.data.episode)
           if (st.status === 'cached' && (!st.hasEpisodeData || !st.localCoverUrl)) {
             saveOfflineEpisodeData(r.data.episode, r.data, r.data.cover || '')
@@ -320,7 +315,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       .catch((err) => console.error('Failed to load video:', err))
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [cancelPendingRestore, clock, demoMode, offlineSupported, resolvedEpisode])
+  }, [cancelPendingRestore, clock, offlineSupported, resolvedEpisode])
 
   useEffect(() => {
     localStorage.setItem(PLAYER_STORAGE_KEYS.studyMode, studyMode)
@@ -363,7 +358,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [applyPendingSeek, cancelPendingRestore, clock, searchParams, transcript, video])
 
   useEffect(() => {
-    if (demoMode || !video?.nextVideo?.episode) return undefined
+    if (!video?.nextVideo?.episode) return undefined
     const nextEp = video.nextVideo.episode
     const run = () => { api.getVideoByEpisode(nextEp).catch(() => {}) }
     if (typeof window.requestIdleCallback === 'function') {
@@ -372,7 +367,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     }
     const t = window.setTimeout(run, 1200)
     return () => window.clearTimeout(t)
-  }, [demoMode, video?.nextVideo?.episode])
+  }, [video?.nextVideo?.episode])
 
   useEffect(() => {
     if (!video?.id) return undefined
@@ -387,10 +382,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   }, [repo, video?.id])
 
   useEffect(() => {
-    if (demoMode || !video?.id) return undefined
+    if (!video?.id) return undefined
     const timer = window.setTimeout(() => { repo.saveProgress(video.id, currentCueIndex).catch(() => {}) }, 800)
     return () => window.clearTimeout(timer)
-  }, [demoMode, repo, video?.id, currentCueIndex])
+  }, [repo, video?.id, currentCueIndex])
 
   useEffect(() => {
     if (!video?.id) { setDictatedIndices(new Set()); return }
@@ -401,21 +396,25 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   useEffect(() => {
     if (!video?.id) { setRecordedIndices(new Set()); setRecordingMetaMap({}); recordingBlobsRef.current = {}; return undefined }
     let cancelled = false
-    recordingStore.getIndicesForVideo(video.id).then(async (indices) => {
-      if (cancelled) return
-      setRecordedIndices(new Set(indices))
-      const blobs = {}, metas = {}
-      await Promise.all(indices.map(async (i) => {
-        const entry = await recordingStore.getEntry(video.id, i)
-        if (entry?.blob) {
-          blobs[i] = entry.blob
-          metas[i] = { duration: entry.duration, updatedAt: entry.updatedAt }
-        }
-      }))
-      if (!cancelled) { recordingBlobsRef.current = blobs; setRecordingMetaMap(metas) }
+    recordingStore.getIndicesForVideo(video.id).then((indices) => {
+      if (!cancelled) setRecordedIndices(new Set(indices))
     }).catch(() => {})
     return () => { cancelled = true }
   }, [video?.id])
+
+  useEffect(() => {
+    if (!shadowingMode || !video?.id || recordedIndices.size === 0) return undefined
+    let cancelled = false
+    Promise.all([...recordedIndices].map(async (i) => {
+      if (recordingBlobsRef.current[i]) return
+      const entry = await recordingStore.getEntry(video.id, i)
+      if (!cancelled && entry?.blob) {
+        recordingBlobsRef.current[i] = entry.blob
+        setRecordingMetaMap((m) => ({ ...m, [i]: { duration: entry.duration, updatedAt: entry.updatedAt } }))
+      }
+    })).catch(() => {})
+    return () => { cancelled = true }
+  }, [shadowingMode, video?.id, recordedIndices])
 
   useEffect(() => () => {
     if (recordingMaxTimerRef.current !== null) window.clearTimeout(recordingMaxTimerRef.current)
@@ -483,18 +482,18 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const remoteMediaUrl = playableMediaUrlOf(video)
   const syncedOfflineStatus = useMemo(() => {
-    if (!offlineSupported || demoMode || !video?.episode) return { status: 'none', progress: 0 }
+    if (!offlineSupported || !video?.episode) return { status: 'none', progress: 0 }
     const ep = Number(video.episode)
     if (Number(offlineStatus?.episode) === ep) return offlineStatus
     return getOfflineEpisodeStatus(ep)
-  }, [demoMode, offlineStatus, offlineSupported, video?.episode])
+  }, [offlineStatus, offlineSupported, video?.episode])
 
   const candidateLocalMediaUrl = useMemo(() => {
-    if (!offlineSupported || demoMode || !video?.episode) return ''
+    if (!offlineSupported || !video?.episode) return ''
     if (syncedOfflineStatus?.status !== 'cached' || !syncedOfflineStatus.localUrl) return ''
     if (!isSoftOffline() && syncedOfflineStatus.videoUrl && remoteMediaUrl && syncedOfflineStatus.videoUrl !== remoteMediaUrl) return ''
     return syncedOfflineStatus.localUrl
-  }, [demoMode, offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
+  }, [offlineSupported, remoteMediaUrl, syncedOfflineStatus, video?.episode])
 
   const activeLocalMediaUrl = candidateLocalMediaUrl && candidateLocalMediaUrl !== localMediaFailedUrl ? candidateLocalMediaUrl : ''
   const activeMediaSrc = activeLocalMediaUrl || remoteMediaUrl
@@ -516,7 +515,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
   useEffect(() => {
     setLocalMediaFailedUrl('')
     pendingLocalSwitchRef.current = null
-    if (!offlineSupported || demoMode || !video?.episode) { setOfflineStatus({ status: 'none', progress: 0 }); return undefined }
+    if (!offlineSupported || !video?.episode) { setOfflineStatus({ status: 'none', progress: 0 }); return undefined }
     const ep = Number(video.episode), cur = getOfflineEpisodeStatus(ep)
     setOfflineStatus(cur)
     return subscribeOfflineEvents((evt) => {
@@ -535,10 +534,10 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       setOfflineStatus(evt)
       if (evt.status === 'error') showActionMessage(evt.message || '离线缓存失败，请重试')
     })
-  }, [demoMode, offlineSupported, showActionMessage, video?.episode])
+  }, [offlineSupported, showActionMessage, video?.episode])
 
   const handleOfflineCacheAction = useCallback(() => {
-    if (!offlineSupported || demoMode || !video?.episode) return
+    if (!offlineSupported || !video?.episode) return
     const ep = Number(video.episode)
     if (syncedOfflineStatus.status === 'downloading') { cancelOfflineDownload(ep); showActionMessage('已取消缓存'); return }
     if (syncedOfflineStatus.status === 'cached') { setShowSettings(true); return }
@@ -558,7 +557,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     setOfflineStatus(started)
     if (started.status === 'downloading') showActionMessage('开始缓存本集视频…')
     else if (started.status === 'error') showActionMessage(started.message || '启动缓存失败')
-  }, [demoMode, offlineSupported, showActionMessage, syncedOfflineStatus.status, video])
+  }, [offlineSupported, showActionMessage, syncedOfflineStatus.status, video])
 
   const handleDeleteOfflineCache = useCallback(() => {
     if (!offlineSupported || !video?.episode) return
@@ -861,9 +860,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
 
   const openNoteSheet = useCallback((idx) => {
     const target = idx ?? currentCueIndexRef.current
-    if (demoMode) return showActionMessage('请登录后使用笔记功能')
     setCurrentCueIndex(target); setNoteTargetIndex(target); setNoteContent(notes[target] || ''); setShowNoteSheet(true)
-  }, [demoMode, notes, showActionMessage])
+  }, [notes])
   const closeNoteSheet = useCallback(() => { if (!noteSaving) { setShowNoteSheet(false); setNoteTargetIndex(null); setNoteContent('') } }, [noteSaving])
   const saveNote = useCallback(async () => {
     const content = noteContent.trim()
@@ -1092,6 +1090,26 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     } catch (err) { setDictModal({ open: true, term: clean, data: null, loading: false, error: err?.message || '查词失败，请重试' }) }
   }, [video?.id])
 
+  const toggleSpeedMenu = useCallback(() => setShowSpeedMenu((v) => !v), [])
+  const toggleVideoHidden = useCallback(() => setVideoHidden((v) => !v), [])
+  const selectShadowCue = useCallback((i) => seekToCue(i, false), [seekToCue])
+  const toggleCurrentFavorite = useCallback(() => toggleFavorite(), [toggleFavorite])
+  const openCurrentNotebook = useCallback(() => {
+    const idx = currentCueIndexRef.current
+    openNotebookModal('sentence', transcript[idx]?.id || idx, video?.id)
+  }, [openNotebookModal, transcript, video?.id])
+  const playDictationCue = useCallback(() => {
+    tempSliceRef.current = null
+    if (mediaRef.current) mediaRef.current.playbackRate = playbackRate
+    playCurrentCue()
+  }, [playCurrentCue, playbackRate])
+  const moveDictationCue = useCallback((dir) => {
+    tempSliceRef.current = null
+    if (mediaRef.current) mediaRef.current.playbackRate = playbackRate
+    moveCue(dir)
+  }, [moveCue, playbackRate])
+  const addDictationWordToNotebook = useCallback((w) => openNotebookModal('vocab', w, video?.id), [openNotebookModal, video?.id])
+
   if (loading) return <div className="episode-state">加载中…</div>
   if (!video) {
     const offlineMissing = isDeviceOffline()
@@ -1099,7 +1117,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       <div className="episode-state">
         <h2>{offlineMissing ? `第 ${resolvedEpisode} 期尚未完成离线缓存` : `第 ${resolvedEpisode} 期不存在`}</h2>
         {offlineMissing && <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '8px 0 16px' }}>请联网后打开一次本集以补齐离线字幕，或返回播放其他已缓存课程。</p>}
-        {!demoMode && <Link to="/">返回首页</Link>}
+        <Link to="/">返回首页</Link>
       </div>
     )
   }
@@ -1118,7 +1136,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
       currentCueIndex={currentCueIndex} clock={clock} selectedVocabIndex={selectedVocabIndex} vocabDetail={vocabDetail}
       sentenceFavoriteIds={sentenceFavoriteIds} vocabFavoriteIds={vocabFavoriteIds} notes={notes}
       dictatedIndices={dictatedIndices} recordingIndex={recordingIndex} recordedIndices={recordedIndices}
-      playingRecordingIndex={playingRecordingIndex} setItemRef={setTranscriptItemRef}
+      playingRecordingIndex={playingRecordingIndex} activeItemRef={activeItemRef}
       onSelectCue={handleSelectCue} onLookup={lookupWordDirect} onOpenNote={openNoteSheet}
       onToggleFav={toggleFavorite} onOpenSentenceNotebook={openSentenceNotebook} onOpenVocabNotebook={openVocabNotebook}
       onDictate={openDictationAt} onRecord={toggleRecording} onPlayRec={playRecording} onDeleteRec={deleteRecording}
@@ -1138,19 +1156,15 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
     >
       <header className="episode-header">
         <div className="episode-header-left">
-          {demoMode
-            ? <button type="button" className="header-home-link" onClick={() => showActionMessage('当前为试用课程')}><PlayerIcon name="chevLeft" size={16} /> <span>返回</span></button>
-            : originState
-              ? <button type="button" className="header-home-link" onClick={handleBackNav}><PlayerIcon name="chevLeft" size={16} /> <span>{originState.fromLabel}</span></button>
-              : <Link to="/" className="header-home-link"><PlayerIcon name="chevLeft" size={16} /> <span>课程库</span></Link>}
+          {originState
+            ? <button type="button" className="header-home-link" onClick={handleBackNav}><PlayerIcon name="chevLeft" size={16} /> <span>{originState.fromLabel}</span></button>
+            : <Link to="/" className="header-home-link"><PlayerIcon name="chevLeft" size={16} /> <span>课程库</span></Link>}
           <span className="header-ep-badge">EP {video.episode}</span>
           <h1 className="header-ep-title" title={video.title}>{video.title}</h1>
-          {!demoMode && (
-            <div className="header-ep-pager">
-              {video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="header-nav-link" title={`上一期：${video.prevVideo.title}`} aria-label="上一期"><PlayerIcon name="chevLeft" size={15} /></Link>}
-              {video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="header-nav-link next" title={`下一期：${video.nextVideo.title}`} aria-label="下一期"><PlayerIcon name="chevRight" size={15} /></Link>}
-            </div>
-          )}
+          <div className="header-ep-pager">
+            {video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="header-nav-link" title={`上一期：${video.prevVideo.title}`} aria-label="上一期"><PlayerIcon name="chevLeft" size={15} /></Link>}
+            {video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="header-nav-link next" title={`下一期：${video.nextVideo.title}`} aria-label="下一期"><PlayerIcon name="chevRight" size={15} /></Link>}
+          </div>
         </div>
         <nav className="header-mode-tabs" aria-label="学习模式">
           {STUDY_MODES.map((m) => <button type="button" key={m.id} className={studyMode === m.id ? 'active' : ''} onClick={() => { stopComparePlayback(); setStudyMode(m.id); setShowTranscript(true); if (m.id !== 'vocab') { setSelectedVocabIndex(null); setVocabDetail(null) } }}>{m.label}</button>)}
@@ -1193,26 +1207,24 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                       }}
                       onEnded={() => {
                         setIsPlaying(false)
-                        if (!demoMode && video?.id && !isVideoStudied) { setIsVideoStudied(true); repo.saveProgress(video.id, Math.max(0, transcript.length - 1), true).catch(() => {}) }
+                        if (video?.id && !isVideoStudied) { setIsVideoStudied(true); repo.saveProgress(video.id, Math.max(0, transcript.length - 1), true).catch(() => {}) }
                         if (videoLoop && mediaRef.current) { mediaRef.current.currentTime = 0; mediaRef.current.play().catch(() => {}); return }
-                        if (!demoMode && autoNext && video.nextVideo) navigate(`/episode/${video.nextVideo.episode}`)
+                        if (autoNext && video.nextVideo) navigate(`/episode/${video.nextVideo.episode}`)
                       }}
                     />
                     <div className="video-top-overlay" onClickCapture={handleControlsInteract}>
                       <div className="video-overlay-left">
-                        {demoMode
-                          ? <button type="button" className="video-overlay-button" title="首页" aria-label="首页" onClick={() => showActionMessage('当前为试用课程')}><Icon name="home" size={16} /></button>
-                          : originState
-                            ? <button type="button" className="video-overlay-button" title={originState.fromLabel} aria-label={originState.fromLabel} onClick={handleBackNav}><Icon name="arrowLeft" size={16} /></button>
-                            : <Link to="/" className="video-overlay-button" title="首页" aria-label="首页"><Icon name="home" size={16} /></Link>}
-                        {!demoMode && video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="video-overlay-button" title="上一期" aria-label="上一期"><PlayerIcon name="chevLeft" size={16} /></Link>}
-                        {!demoMode && video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="video-overlay-button" title="下一期" aria-label="下一期"><PlayerIcon name="chevRight" size={16} /></Link>}
+                        {originState
+                          ? <button type="button" className="video-overlay-button" title={originState.fromLabel} aria-label={originState.fromLabel} onClick={handleBackNav}><Icon name="arrowLeft" size={16} /></button>
+                          : <Link to="/" className="video-overlay-button" title="首页" aria-label="首页"><Icon name="home" size={16} /></Link>}
+                        {video.prevVideo && <Link to={`/episode/${video.prevVideo.episode}`} state={nextHopState} className="video-overlay-button" title="上一期" aria-label="上一期"><PlayerIcon name="chevLeft" size={16} /></Link>}
+                        {video.nextVideo && <Link to={`/episode/${video.nextVideo.episode}`} state={nextHopState} className="video-overlay-button" title="下一期" aria-label="下一期"><PlayerIcon name="chevRight" size={16} /></Link>}
                       </div>
                       <div className="video-title-badge">
                         {badgeVocab.map((item, idx) => <span key={item.id || idx} className="badge-vocab-item"><strong>{item.word}</strong><span>{item.meaning || item.definition || item.translation || item.type}</span></span>)}
                       </div>
                       <div className="video-overlay-right">
-                        {offlineSupported && !demoMode && (
+                        {offlineSupported && (
                           <button type="button" className={`video-overlay-button ${syncedOfflineStatus.status === 'cached' ? 'cached-active' : syncedOfflineStatus.status === 'downloading' ? 'caching-active' : ''}`} title={syncedOfflineStatus.status === 'cached' ? '已离线缓存（点击管理）' : syncedOfflineStatus.status === 'downloading' ? `缓存中 ${syncedOfflineStatus.progress || 0}%（点击取消）` : '缓存本集视频'} aria-label={syncedOfflineStatus.status === 'cached' ? '已离线缓存' : syncedOfflineStatus.status === 'downloading' ? '取消离线缓存' : '缓存本集视频'} onClick={handleOfflineCacheAction}>
                             {syncedOfflineStatus.status === 'downloading' ? <span className="video-overlay-progress">{syncedOfflineStatus.progress || 0}%</span> : <Icon name={syncedOfflineStatus.status === 'cached' ? 'hardDrive' : 'download'} size={16} />}
                           </button>
@@ -1232,8 +1244,8 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
                 studyMode={studyMode} playbackRate={playbackRate} showSpeedMenu={showSpeedMenu} videoHidden={videoHidden} isFullscreen={isFullscreen}
                 onMoveCue={moveCue} onTogglePlay={togglePlay} onMarkAb={markAbPoint} onToggleSingleLoop={toggleSingleLoop}
                 onTogglePauseAtEnd={togglePauseAtEnd} onToggleIntensive={toggleIntensiveMode}
-                onToggleSpeedMenu={() => setShowSpeedMenu((v) => !v)} onSelectRate={selectPlaybackRate}
-                onToggleVideoHidden={() => setVideoHidden((v) => !v)} onToggleFullscreen={toggleFullscreen}
+                onToggleSpeedMenu={toggleSpeedMenu} onSelectRate={selectPlaybackRate}
+                onToggleVideoHidden={toggleVideoHidden} onToggleFullscreen={toggleFullscreen}
               />
             </div>
             <nav className="mobile-mode-tabs" aria-label="移动端学习模式">
@@ -1261,55 +1273,30 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
               </div>
               <div className="current-cue-body">
                 {shadowingMode ? (
-                  <ShadowingStudio
-                    cue={currentCue}
-                    cueIndex={currentCueIndex}
-                    totalCues={transcript.length}
-                    tokens={parsedCues[currentCueIndex]?.tokens}
-                    clock={clock}
-                    subtitleFontSize={subtitleFontSize}
-                    hasNote={Boolean(notes[currentCueIndex])}
-                    isFavorite={isFavorite}
-                    isInNotebook={isInNotebook}
-                    recordedIndices={recordedIndices}
-                    recordingIndex={recordingIndex}
-                    recordingStartedAt={recordingStartedAt}
-                    recordingStream={recordingStream}
-                    recordingMetaMap={recordingMetaMap}
-                    recordingError={recordingError}
-                    playingRecordingIndex={playingRecordingIndex}
-                    comparePhase={comparePhase}
-                    isPlaying={isPlaying}
-                    onToggleCuePlay={toggleShadowCuePlay}
-                    onMoveCue={moveShadowCue}
-                    onSelectCue={(i) => seekToCue(i, false)}
-                    onToggleRecord={toggleRecording}
-                    onPlayRecording={playRecording}
-                    onCompare={startComparePlayback}
-                    onStopCompare={stopComparePlayback}
-                    onDeleteRecording={deleteRecording}
-                    onLookup={lookupWordDirect}
-                    onOpenNote={openNoteSheet}
-                    onToggleFavorite={() => toggleFavorite()}
-                    onOpenNotebook={() => openNotebookModal('sentence', currentCue?.id || currentCueIndex, video?.id)}
-                  />
+                  <Suspense fallback={<div className="episode-state">加载跟读工作台…</div>}>
+                    <ShadowingStudio
+                      cue={currentCue} cueIndex={currentCueIndex} totalCues={transcript.length}
+                      tokens={parsedCues[currentCueIndex]?.tokens} clock={clock} subtitleFontSize={subtitleFontSize}
+                      hasNote={Boolean(notes[currentCueIndex])} isFavorite={isFavorite} isInNotebook={isInNotebook}
+                      recordedIndices={recordedIndices} recordingIndex={recordingIndex} recordingStartedAt={recordingStartedAt}
+                      recordingStream={recordingStream} recordingMetaMap={recordingMetaMap} recordingError={recordingError}
+                      playingRecordingIndex={playingRecordingIndex} comparePhase={comparePhase} isPlaying={isPlaying}
+                      onToggleCuePlay={toggleShadowCuePlay} onMoveCue={moveShadowCue} onSelectCue={selectShadowCue}
+                      onToggleRecord={toggleRecording} onPlayRecording={playRecording} onCompare={startComparePlayback}
+                      onStopCompare={stopComparePlayback} onDeleteRecording={deleteRecording} onLookup={lookupWordDirect}
+                      onOpenNote={openNoteSheet} onToggleFavorite={toggleCurrentFavorite} onOpenNotebook={openCurrentNotebook}
+                    />
+                  </Suspense>
                 ) : studyMode === 'dictation' ? (
-                  <DictationStudio
-                    cue={currentCue}
-                    cueIndex={currentCueIndex}
-                    totalCues={transcript.length}
-                    transcript={transcript}
-                    vocabWords={vocabWordSet}
-                    dictatedCount={dictatedIndices.size}
-                    isCueDictated={dictatedIndices.has(currentCueIndex)}
-                    onMarkCueDictated={markCueDictated}
-                    onPlayCue={() => { tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; playCurrentCue() }}
-                    onPlayCueSlow={playCurrentCueSlow}
-                    onPlayWordSlice={playWordSlice}
-                    onMoveCue={(dir) => { tempSliceRef.current = null; if (mediaRef.current) mediaRef.current.playbackRate = playbackRate; moveCue(dir) }}
-                    onLookupWord={(w, idx) => lookupWordDirect(w, idx)}
-                    onAddWordToNotebook={(w) => openNotebookModal('vocab', w, video?.id)}
-                  />
+                  <Suspense fallback={<div className="episode-state">加载听写工作台…</div>}>
+                    <DictationStudio
+                      cue={currentCue} cueIndex={currentCueIndex} totalCues={transcript.length}
+                      transcript={transcript} vocabWords={vocabWordSet} dictatedCount={dictatedIndices.size}
+                      isCueDictated={dictatedIndices.has(currentCueIndex)} onMarkCueDictated={markCueDictated}
+                      onPlayCue={playDictationCue} onPlayCueSlow={playCurrentCueSlow} onPlayWordSlice={playWordSlice}
+                      onMoveCue={moveDictationCue} onLookupWord={lookupWordDirect} onAddWordToNotebook={addDictationWordToNotebook}
+                    />
+                  </Suspense>
                 ) : currentCue && <>
                   <div className="current-cue-en" style={{ fontSize: `${subtitleFontSize}px` }}>
                     {studyMode === 'cloze' ? <ClozeCue cue={currentCue} /> : <ActiveCueWords tokens={parsedCues[currentCueIndex]?.tokens} cueIndex={currentCueIndex} clock={clock} onLookup={lookupWordDirect} />}
@@ -1351,7 +1338,7 @@ export default function Episode({ demoMode = false, demoEpisode = 147 }) {
             onToggleVideoHidden: () => setVideoHidden((v) => !v), onToggleVocabMeanings: () => setShowVocabMeanings((v) => !v),
             subtitleFontSize, onChangeFontSize: setSubtitleFontSize, themeMode,
             onOpenDownload: () => { setShowSettings(false); setShowDownloadOptions(true) },
-            offlineSupported, demoMode, offlineStatus: syncedOfflineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
+            offlineSupported, offlineStatus: syncedOfflineStatus, onOfflineAction: handleOfflineCacheAction, onDeleteOffline: handleDeleteOfflineCache,
             author: video.author, sourceUrl, onSelectAuthor: () => { setShowSettings(false); navigate(`/?author=${encodeURIComponent(video.author)}`) },
           }}
           download={{ open: showDownloadOptions, onClose: () => setShowDownloadOptions(false), onDownload: downloadSubtitles }}

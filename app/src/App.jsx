@@ -2,6 +2,7 @@
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Component, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import Navbar from './components/Navbar'
+import Home from './pages/Home'
 import { AUTH_TOKEN_KEY, AUTH_USER_KEY } from './config/app-contract.js'
 import { appShellForPath, SIDEBAR_STORAGE_KEY } from './lib/navigation.js'
 import { applyTheme, getStoredTheme } from './lib/theme.js'
@@ -11,7 +12,6 @@ import './App.css'
 
 const Login = lazy(() => import('./pages/Login'))
 const Activate = lazy(() => import('./pages/Activate'))
-const Home = lazy(() => import('./pages/Home'))
 const Episode = lazy(() => import('./pages/Episode'))
 const ClipsExplore = lazy(() => import('./pages/ClipsExplore'))
 const VocabCenter = lazy(() => import('./pages/VocabCenter'))

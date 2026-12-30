@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import api from '../services/api'
 import { unwrap } from '../lib/media-utils.js'
-import { isDeviceOffline, supportsOfflineCache } from '../lib/native.js'
+import { isDeviceOffline } from '../lib/native.js'
 import { Icon } from '../components/Icons.jsx'
-import ContextClipsModal from '../components/ContextClipsModal.jsx'
+import OfflineBanner from '../components/OfflineBanner.jsx'
 import './ClipsExplore.css'
+
+const ContextClipsModal = lazy(() => import('../components/ContextClipsModal.jsx'))
 
 const RECENT_KEY = 'echoclip_recent_clip_queries'
 
@@ -117,12 +119,7 @@ export default function ClipsExplore() {
         )}
       </header>
 
-      {offlineError && (
-        <div className="offline-page-banner" role="status">
-          <span>当前处于离线模式，全库原声语境检索需联网使用</span>
-          {supportsOfflineCache() && <Link to="/settings/offline">查看已缓存课程</Link>}
-        </div>
-      )}
+      {offlineError && <OfflineBanner text="当前处于离线模式，全库原声语境检索需联网使用" />}
 
       <div className="ce-section-head">
         <div className="ce-section-title">
@@ -156,7 +153,11 @@ export default function ClipsExplore() {
         </div>
       )}
 
-      <ContextClipsModal open={Boolean(activeTerm)} term={activeTerm} onClose={closeModal} />
+      {activeTerm && (
+        <Suspense fallback={null}>
+          <ContextClipsModal open term={activeTerm} onClose={closeModal} />
+        </Suspense>
+      )}
     </section>
   )
 }
