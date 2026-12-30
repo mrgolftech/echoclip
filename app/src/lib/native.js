@@ -29,9 +29,19 @@ let nativeReadyNotified = false
 export function notifyNativeAppReady() {
   if (nativeReadyNotified || typeof window === 'undefined') return
   nativeReadyNotified = true
-  try {
-    window.EchoClipNative?.onAppReady?.()
-  } catch {}
+  const hasNativeSplash = typeof window.EchoClipNative?.onAppReady === 'function'
+  try { window.EchoClipNative?.onAppReady?.() } catch {}
+  const el = document.getElementById('ec-boot')
+  if (!el) return
+  if (hasNativeSplash) { el.remove(); return }
+  const elapsed = Date.now() - (Number(window.__ecBootAt) || 0)
+  const wait = Math.max(0, 950 - elapsed)
+  window.setTimeout(() => {
+    const node = document.getElementById('ec-boot')
+    if (!node) return
+    node.classList.add('is-leaving')
+    window.setTimeout(() => node.remove(), 340)
+  }, wait)
 }
 
 export function speakNative(text, rate = 0.92) {

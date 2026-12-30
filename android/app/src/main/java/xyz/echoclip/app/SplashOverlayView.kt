@@ -332,7 +332,7 @@ class SplashOverlayView(
         removeCallbacks(delayedStatusRunnable)
 
         val elapsed = SystemClock.elapsedRealtime() - createdAtMs
-        val minHoldMs = if (immediate) 0L else 520L
+        val minHoldMs = if (immediate) 0L else 950L
         val waitMs = (minHoldMs - elapsed).coerceAtLeast(0L)
 
         postDelayed({

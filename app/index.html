@@ -19,12 +19,16 @@
     <title>EchoClip · 视频精听英语工作室</title>
     <script>
       (function () {
+        window.__ecBootAt = Date.now();
         try {
           var m = localStorage.getItem('bbEnglish_theme');
           var d = m === 'dark' || (m !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
           if (d) document.documentElement.classList.add('dark');
           if (window.EchoClipNative) {
             document.documentElement.classList.add('is-native-app');
+            if (typeof window.EchoClipNative.onAppReady === 'function') {
+              document.documentElement.classList.add('has-native-splash');
+            }
             if (typeof window.EchoClipNative.setThemeMode === 'function') {
               window.EchoClipNative.setThemeMode(m === 'dark' || m === 'light' ? m : 'system', d);
             } else if (typeof window.EchoClipNative.setTheme === 'function') {
@@ -32,6 +36,10 @@
             }
           }
         } catch (_) {}
+        window.setTimeout(function () {
+          var el = document.getElementById('ec-boot');
+          if (el) el.remove();
+        }, 3200);
       })();
     </script>
     <style>
@@ -40,37 +48,71 @@
       .ec-boot {
         position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
         background: #faf8f7; color: #141418; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-        overflow: hidden; z-index: 9999;
+        overflow: hidden; z-index: 9999; transition: opacity 0.32s cubic-bezier(0.22,1,0.36,1), transform 0.32s cubic-bezier(0.22,1,0.36,1);
       }
+      .ec-boot.is-leaving { opacity: 0; transform: scale(1.035); pointer-events: none; }
       html.dark .ec-boot { background: #121215; color: #f4f3f6; }
+      html.has-native-splash .ec-boot > * { display: none; }
+      .ec-boot-stage { position: relative; display: flex; flex-direction: column; align-items: center; transform: translateY(-16px); }
       .ec-boot-aura {
-        position: absolute; width: 320px; height: 320px; border-radius: 50%;
-        background: radial-gradient(circle, rgba(202,59,73,0.12) 0%, rgba(202,59,73,0.04) 50%, transparent 72%);
-        transform: translateY(-28px); animation: ecPulse 2.6s ease-in-out infinite;
+        position: absolute; top: 32px; left: 50%; width: 300px; height: 300px; border-radius: 50%; margin: -150px 0 0 -150px;
+        background: radial-gradient(circle, rgba(202,59,73,0.12) 0%, rgba(202,59,73,0.04) 52%, transparent 74%);
+        animation: ecPulse 2.6s ease-in-out infinite;
       }
-      html.dark .ec-boot-aura {
-        background: radial-gradient(circle, rgba(222,91,102,0.18) 0%, rgba(222,91,102,0.06) 50%, transparent 72%);
+      html.dark .ec-boot-aura { background: radial-gradient(circle, rgba(222,91,102,0.18) 0%, rgba(222,91,102,0.06) 52%, transparent 74%); }
+      .ec-boot-ring {
+        position: absolute; top: 32px; left: 50%; width: 68px; height: 68px; margin: -34px 0 0 -34px; border-radius: 50%;
+        border: 1.2px solid rgba(202,59,73,0.28); animation: ecRipple 2.6s cubic-bezier(0.22,1,0.36,1) infinite;
       }
+      html.dark .ec-boot-ring { border-color: rgba(222,91,102,0.38); }
+      .ec-boot-ring.r2 { animation-delay: -0.86s; }
+      .ec-boot-ring.r3 { animation-delay: -1.73s; }
       .ec-boot-mark {
         position: relative; width: 64px; height: 64px; border-radius: 16px; margin-bottom: 18px;
         background: linear-gradient(135deg, #e35664, #ca3b49 52%, #9f2331);
         display: grid; place-items: center; box-shadow: 0 12px 28px rgba(202,59,73,0.24);
+        animation: ecMarkIn 0.38s cubic-bezier(0.22,1,0.36,1) both;
       }
-      .ec-boot-brand { position: relative; display: flex; align-items: center; gap: 7px; font-size: 24px; font-weight: 700; letter-spacing: -0.025em; }
+      .ec-boot-brand {
+        position: relative; display: flex; align-items: center; gap: 7px; font-size: 24px; font-weight: 700; letter-spacing: -0.025em;
+        animation: ecSlideIn 0.38s cubic-bezier(0.22,1,0.36,1) 0.08s both;
+      }
       .ec-boot-badge {
         font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; padding: 2px 7px; border-radius: 6px;
         color: #ca3b49; background: rgba(202,59,73,0.09); border: 1px solid rgba(202,59,73,0.18);
       }
       html.dark .ec-boot-badge { color: #f07882; background: rgba(222,91,102,0.15); border-color: rgba(222,91,102,0.28); }
-      .ec-boot-tag { position: relative; margin-top: 8px; font-size: 12.5px; letter-spacing: 0.1em; color: #6a6770; }
+      .ec-boot-tag {
+        position: relative; margin-top: 8px; font-size: 12.5px; letter-spacing: 0.1em; color: #6a6770;
+        animation: ecSlideIn 0.36s cubic-bezier(0.22,1,0.36,1) 0.16s both;
+      }
       html.dark .ec-boot-tag { color: #94919c; }
-      @keyframes ecPulse { 0%, 100% { transform: translateY(-28px) scale(0.96); opacity: 0.85; } 50% { transform: translateY(-28px) scale(1.06); opacity: 1; } }
+      .ec-boot-eq {
+        position: absolute; bottom: max(56px, calc(40px + env(safe-area-inset-bottom, 0px)));
+        display: flex; align-items: center; gap: 5px; height: 22px;
+      }
+      .ec-boot-eq i { display: block; width: 3px; height: 18px; border-radius: 99px; background: #ca3b49; animation: ecEq 1.2s ease-in-out infinite; }
+      html.dark .ec-boot-eq i { background: #de5b66; }
+      .ec-boot-eq i:nth-child(1) { opacity: 0.55; animation-delay: 0s; }
+      .ec-boot-eq i:nth-child(2) { opacity: 0.78; animation-delay: 0.18s; }
+      .ec-boot-eq i:nth-child(3) { opacity: 0.95; animation-delay: 0.36s; }
+      .ec-boot-eq i:nth-child(4) { opacity: 0.78; animation-delay: 0.54s; }
+      .ec-boot-eq i:nth-child(5) { opacity: 0.55; animation-delay: 0.72s; }
+      @keyframes ecPulse { 0%, 100% { transform: scale(0.95); opacity: 0.82; } 50% { transform: scale(1.07); opacity: 1; } }
+      @keyframes ecRipple { 0% { transform: scale(1); opacity: 0; } 22% { opacity: 0.7; } 100% { transform: scale(3.5); opacity: 0; } }
+      @keyframes ecMarkIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+      @keyframes ecSlideIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes ecEq { 0%, 100% { transform: scaleY(0.32); } 50% { transform: scaleY(1); } }
     </style>
   </head>
   <body>
-    <div id="root">
-      <div class="ec-boot" aria-hidden="true">
+    <div id="root"></div>
+    <div id="ec-boot" class="ec-boot" aria-hidden="true">
+      <div class="ec-boot-stage">
         <div class="ec-boot-aura"></div>
+        <div class="ec-boot-ring r1"></div>
+        <div class="ec-boot-ring r2"></div>
+        <div class="ec-boot-ring r3"></div>
         <div class="ec-boot-mark">
           <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
             <path d="M16 20.5c0-2.6 2.8-4.2 5-2.8l16 10c2.1 1.3 2.1 4.3 0 5.6l-16 10c-2.2 1.4-5-.2-5-2.8v-20Z" fill="#fff"/>
@@ -81,6 +123,7 @@
         <div class="ec-boot-brand"><span>EchoClip</span><span class="ec-boot-badge">STUDIO</span></div>
         <div class="ec-boot-tag">视频精听 · 每一句都听懂</div>
       </div>
+      <div class="ec-boot-eq"><i></i><i></i><i></i><i></i><i></i></div>
     </div>
     <script type="module" src="/src/main.jsx"></script>
     <script src="/registerSW.js"></script>
